@@ -25,10 +25,11 @@ function photo(aid,pin,bytes){return new Promise((resolve,reject)=>{
  child.stdin.end('PHOTO;'+aid+';'+Buffer.from(pin,'ascii').toString('hex')+';;'+bytes.toString('hex')+'\n');
 });}
 const report=[];
+const fixtureUsers=['nv01','qa_76768038','qa_76888403','ui_77160653','qa_77834892','ui_77843807','qa_77927263','ui_77937890'];
 for(const p of manifest){
  const id=p.runtimeUserId;
  const row=JSON.parse(sql(`SELECT row_to_json(u) FROM (SELECT id,username FROM app_users WHERE id=${Number(id)} AND role='NV') u;`)||'null');
- if(!row)continue;
+ if(!row || row.username!==fixtureUsers[id-2])continue;
  const bytes=fs.readFileSync(path.join(root,p.photo));if(bytes.length>12288)throw Error('Photo too large');
  const url='data:image/jpeg;base64,'+bytes.toString('base64');
  const cards=JSON.parse(sql(`SELECT coalesce(json_agg(c),'[]') FROM (SELECT id,aid,status,pin_cipher,request_id FROM cards WHERE user_id=${Number(id)} ORDER BY id) c;`));

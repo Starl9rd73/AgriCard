@@ -6,11 +6,11 @@ $env:SMARTCARD_HOME=if(Test-Path "$root\tools\SmartCard\tools") {"$root\tools\Sm
 $env:JAVA_HOME="$env:SMARTCARD_HOME\tools\jdk-25.0.5+8"
 if(Get-NetTCPConnection -State Listen -LocalPort 8180 -ErrorAction SilentlyContinue){throw 'Stop the application before rebuilding: Stop.cmd'}
 & "$PSScriptRoot\Build-Card.ps1"
-if(!(Get-Command npm.cmd -ErrorAction SilentlyContinue)){
- $node=Get-ChildItem "$root\tools" -Directory -Filter 'node-v*-win-x64'|Select-Object -First 1
- if(!$node){throw 'Node.js required. Run Setup.cmd or install Node 24+.'}
+$node=Get-ChildItem "$root\tools" -Directory -Filter 'node-v*-win-x64'|Select-Object -First 1
+if($node){
  $env:PATH="$($node.FullName);$env:PATH"
 }
+if(!(Get-Command npm.cmd -ErrorAction SilentlyContinue)){throw 'Node.js required. Run Setup.cmd or install Node 24+.'}
 Push-Location "$root\frontend"
 try{& npm.cmd ci --no-audit --no-fund;if($LASTEXITCODE){throw 'npm ci failed'};& npm.cmd run build;if($LASTEXITCODE){throw 'Frontend build failed'}}finally{Pop-Location}
 New-Item -ItemType Directory -Force "$root\backend\src\main\resources\static"|Out-Null

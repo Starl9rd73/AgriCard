@@ -2,10 +2,10 @@ $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $base='http://127.0.0.1:8180/api'
 function Api([string]$Path,[string]$Token,$Body){
- $args=@{Uri="$base$Path";Method='GET';Headers=@{}}
- if($Token){$args.Headers.Authorization="Bearer $Token"}
- if($null -ne $Body){$args.Method='POST';$args.ContentType='application/json; charset=utf-8';$args.Body=[Text.Encoding]::UTF8.GetBytes(($Body|ConvertTo-Json -Depth 12 -Compress))}
- Invoke-RestMethod @args
+ $callArgs=@{Uri="$base$Path";Method='GET';Headers=@{}}
+ if($Token){$callArgs.Headers.Authorization="Bearer $Token"}
+ if($null -ne $Body){$callArgs.Method='POST';$callArgs.ContentType='application/json; charset=utf-8';$callArgs.Body=[Text.Encoding]::UTF8.GetBytes(($Body|ConvertTo-Json -Depth 12 -Compress))}
+ Invoke-RestMethod @callArgs
 }
 $admin=Api '/auth/login' '' @{username='admin';password='AgriAdmin@2026'}
 $manifest=Get-Content "$root\demo\employees.json" -Raw -Encoding UTF8|ConvertFrom-Json

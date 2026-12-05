@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "date": "2026-12-05",
+  "cloneRoot": "D:\\AgriCard-CloneCheck",
+  "checks": [
+    "Git clone with no data/tools/build artifacts",
+    "Setup imports both SQL files into new PostgreSQL cluster",
+    "Random DB password and AES key differ from source",
+    "CAP conversion and verification",
+    "Frontend and backend build, 7 unit tests pass",
+    "8 demo users provisioned with separate AI portraits",
+    "8 JPEGs read back byte-for-byte from Java Card",
+    "23 scenario checks and full UI workflow pass",
+    "Vietnamese title and text pass on all 3 routes",
+    "Demo SQL refuses to overwrite existing users",
+    "After restart, all 8 demo JPEGs still match"
+  ],
+  "limits": [
+    "Tested on same Windows PC in independent clone; existing SDK/JDK/Maven and PostgreSQL binaries reused",
+    "All-dependency downloads on a blank second Windows PC not tested"
+  ]
+}

@@ -66,7 +66,12 @@ if(!(Test-Path "$root\tools\pgsql\bin\pg_ctl.exe")){
   Unpack "$downloads\postgresql.zip" "$root\tools"
  }
 }
-if(!(Get-Command npm.cmd -ErrorAction SilentlyContinue)){
+$nodeUsable=$false
+if((Get-Command node.exe -ErrorAction SilentlyContinue) -and (Get-Command npm.cmd -ErrorAction SilentlyContinue)){
+ $nodeVersion=[version]((& node.exe -p 'process.versions.node').Trim())
+ $nodeUsable=($nodeVersion.Major -eq 20 -and $nodeVersion.Minor -ge 19) -or ($nodeVersion.Major -eq 22 -and $nodeVersion.Minor -ge 12) -or ($nodeVersion.Major -ge 24)
+}
+if(!$nodeUsable){
  $version='24.11.1';$name="node-v$version-win-x64"
  Fetch "https://nodejs.org/dist/v$version/$name.zip" "$downloads\node.zip" ''
  $sums=(Invoke-WebRequest "https://nodejs.org/dist/v$version/SHASUMS256.txt" -UseBasicParsing).Content

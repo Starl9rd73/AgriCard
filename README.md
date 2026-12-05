@@ -128,6 +128,6 @@ Trên máy đích: **Restore.cmd một lần → Start.cmd**. Có bản PostgreS
 
 `Prepare-Transfer` để app nguồn ở trạng thái dừng. Muốn dùng lại máy nguồn, chạy `Start.cmd`. Không chạy đồng thời hai bản trên cùng máy vì cùng cổng 8180/55432/9085.
 
-Bản sẵn để copy: **`D:\AgriCard-Portable`** (chạy `Restore.cmd` trên máy đích). Thư mục `D:\AgriCard-Transfer` là bản đã khôi phục để kiểm chứng ngay trên máy này, hiện đã dừng; không chạy đồng thời với bản chính. Việc chuyển đã được kiểm tra giữa hai thư mục trên cùng Windows, chưa kiểm tra trên máy vật lý thứ hai.
+`D:\AgriCard-Portable` là snapshot cũ trước lần bổ sung ảnh AI. Muốn chuyển phiên bản mới nhất, xuất một thư mục mới bằng lệnh phía trên. Thư mục `D:\AgriCard-Transfer` là bản đã khôi phục để kiểm chứng ngay trên máy này, hiện đã dừng; không chạy đồng thời với bản chính. Việc chuyển đã được kiểm tra giữa hai thư mục trên cùng Windows, chưa kiểm tra trên máy vật lý thứ hai. Với người clone Git mới, dùng Setup.cmd như đầu tài liệu.
 
 Báo cáo kiểm thử: [TESTING.md](TESTING.md).
