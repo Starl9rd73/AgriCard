@@ -1,0 +1,15 @@
+{
+  "status": "PASS",
+  "username": "ui_77937890",
+  "name": "Lê Thu Hà 77937890",
+  "checks": [
+    "admin creates employee in UI",
+    "photo input + JPEG compression",
+    "employee submits request and chosen PIN",
+    "admin selects group and issues actual card",
+    "employee sees issued card",
+    "kiosk verifies PIN",
+    "device action confirmed and audited",
+    "no JS errors"
+  ]
+}

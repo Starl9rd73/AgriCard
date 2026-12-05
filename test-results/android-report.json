@@ -1,0 +1,11 @@
+{
+  "status": "PASS",
+  "checks": [
+    "APK installed on Android API 37",
+    "Native activity running",
+    "Local-network permission handled",
+    "WebView server connection",
+    "Employee login via API",
+    "Card displayed in Android app"
+  ]
+}

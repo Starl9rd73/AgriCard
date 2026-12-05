@@ -1,0 +1,98 @@
+{
+  "time": "2026-12-05T13:38:56.543Z",
+  "total": 23,
+  "checks": [
+    {
+      "name": "Employee cannot access admin API",
+      "status": "PASS"
+    },
+    {
+      "name": "Private area access requires kiosk authentication",
+      "status": "PASS"
+    },
+    {
+      "name": "Public sensor overview for all 3 areas",
+      "status": "PASS"
+    },
+    {
+      "name": "Image read from actual card matches original; profile transliterated",
+      "status": "PASS"
+    },
+    {
+      "name": "Kiosk only shows areas granted to employee",
+      "status": "PASS"
+    },
+    {
+      "name": "BE rejects other-area history and private readings",
+      "status": "PASS"
+    },
+    {
+      "name": "BE rejects unauthorized device/area control",
+      "status": "PASS"
+    },
+    {
+      "name": "Command pending → device acknowledged → history success",
+      "status": "PASS"
+    },
+    {
+      "name": "Offline device returns error and failed audit",
+      "status": "PASS"
+    },
+    {
+      "name": "Timed irrigation stops automatically",
+      "status": "PASS"
+    },
+    {
+      "name": "Automatic irrigation configuration accepted and applied",
+      "status": "PASS"
+    },
+    {
+      "name": "PIN change on card; old PIN fails, new PIN succeeds; demo PIN restored",
+      "status": "PASS"
+    },
+    {
+      "name": "Card administrative lock invalidates live kiosk session",
+      "status": "PASS"
+    },
+    {
+      "name": "Admin requests revision and employee sees review note",
+      "status": "PASS"
+    },
+    {
+      "name": "Permission matrix edits apply immediately to existing session",
+      "status": "PASS"
+    },
+    {
+      "name": "Correct PIN resets remaining retry counter",
+      "status": "PASS"
+    },
+    {
+      "name": "OwnerPIN blocks after three wrong attempts, including PIN change, and invalidates session",
+      "status": "PASS"
+    },
+    {
+      "name": "Revocation and account disable remove access",
+      "status": "PASS"
+    },
+    {
+      "name": "Admin login UI and overview render without errors",
+      "status": "PASS"
+    },
+    {
+      "name": "All admin navigation and permission matrix dialog render",
+      "status": "PASS"
+    },
+    {
+      "name": "Employee mobile card layout fits 390px viewport",
+      "status": "PASS"
+    },
+    {
+      "name": "Kiosk UI card verification, area scoping and explicit logout",
+      "status": "PASS"
+    },
+    {
+      "name": "No browser JavaScript runtime errors",
+      "status": "PASS"
+    }
+  ]
+}

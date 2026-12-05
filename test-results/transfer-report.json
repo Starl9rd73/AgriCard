@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "time": "2026-12-05T13:43:11.357Z",
+  "restoredRoot": "D:\\AgriCard-Transfer",
+  "scope": "Restore into another folder on the same Windows computer; not a second physical computer",
+  "checks": [
+    "PostgreSQL backup restored",
+    "Backend uses bundled JDK and simulator",
+    "Admin and employee login",
+    "EEPROM card and PIN preserved",
+    "Profile and JPEG read through actual APDU",
+    "Area permissions and operation history preserved"
+  ]
+}

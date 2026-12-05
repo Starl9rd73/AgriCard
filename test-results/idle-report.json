@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "elapsedSeconds": 135,
+  "checks": [
+    "warning after 120s idle",
+    "logout after 135s idle",
+    "server rejects expired token"
+  ]
+}

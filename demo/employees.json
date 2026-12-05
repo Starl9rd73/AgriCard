@@ -1,0 +1,82 @@
+[
+  {
+    "username": "nv01",
+    "fullName": "Nguyễn Minh An",
+    "dob": "1998-01-15",
+    "cccd": "000000000001",
+    "groupId": 1,
+    "photo": "demo/portraits/nv01.jpg",
+    "original": "demo/portraits/originals/nv01.png",
+    "runtimeUserId": 2
+  },
+  {
+    "username": "nv02",
+    "fullName": "Trần Văn Bình",
+    "dob": "1999-01-15",
+    "cccd": "000000000002",
+    "groupId": 2,
+    "photo": "demo/portraits/nv02.jpg",
+    "original": "demo/portraits/originals/nv02.png",
+    "runtimeUserId": 3
+  },
+  {
+    "username": "nv03",
+    "fullName": "Phạm Ngọc Lan",
+    "dob": "2000-01-15",
+    "cccd": "000000000003",
+    "groupId": 3,
+    "photo": "demo/portraits/nv03.jpg",
+    "original": "demo/portraits/originals/nv03.png",
+    "runtimeUserId": 4
+  },
+  {
+    "username": "nv04",
+    "fullName": "Lê Thu Hà",
+    "dob": "2001-01-15",
+    "cccd": "000000000004",
+    "groupId": 1,
+    "photo": "demo/portraits/nv04.jpg",
+    "original": "demo/portraits/originals/nv04.png",
+    "runtimeUserId": 5
+  },
+  {
+    "username": "nv05",
+    "fullName": "Hoàng Đức Nam",
+    "dob": "2002-01-15",
+    "cccd": "000000000005",
+    "groupId": 2,
+    "photo": "demo/portraits/nv05.jpg",
+    "original": "demo/portraits/originals/nv05.png",
+    "runtimeUserId": 6
+  },
+  {
+    "username": "nv06",
+    "fullName": "Vũ Mai Anh",
+    "dob": "2003-01-15",
+    "cccd": "000000000006",
+    "groupId": 3,
+    "photo": "demo/portraits/nv06.jpg",
+    "original": "demo/portraits/originals/nv06.png",
+    "runtimeUserId": 7
+  },
+  {
+    "username": "nv07",
+    "fullName": "Bùi Quang Huy",
+    "dob": "2004-01-15",
+    "cccd": "000000000007",
+    "groupId": 1,
+    "photo": "demo/portraits/nv07.jpg",
+    "original": "demo/portraits/originals/nv07.png",
+    "runtimeUserId": 8
+  },
+  {
+    "username": "nv08",
+    "fullName": "Đỗ Thanh Tâm",
+    "dob": "2005-01-15",
+    "cccd": "000000000008",
+    "groupId": 2,
+    "photo": "demo/portraits/nv08.jpg",
+    "original": "demo/portraits/originals/nv08.png",
+    "runtimeUserId": 9
+  }
+]

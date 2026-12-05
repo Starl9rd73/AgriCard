@@ -1,0 +1,54 @@
+[
+  {
+    "username": "nv01",
+    "cardId": 1,
+    "status": "PASS",
+    "bytes": 6486,
+    "sha256": "66de01453065a24de87e09aa08d5f10405b0e7e1c1fabab4aedca88e633eeb20"
+  },
+  {
+    "username": "qa_76768038",
+    "cardId": 2,
+    "status": "SKIPPED",
+    "reason": "Card is REVOKED; no unlock or write was attempted"
+  },
+  {
+    "username": "qa_76888403",
+    "cardId": 3,
+    "status": "SKIPPED",
+    "reason": "Card is REVOKED; no unlock or write was attempted"
+  },
+  {
+    "username": "ui_77160653",
+    "cardId": 4,
+    "status": "PASS",
+    "bytes": 6487,
+    "sha256": "39a6b9564efdf801a726765226749587613ed4f64bdc2000f31367762571e302"
+  },
+  {
+    "username": "qa_77834892",
+    "cardId": 5,
+    "status": "SKIPPED",
+    "reason": "Card is REVOKED; no unlock or write was attempted"
+  },
+  {
+    "username": "ui_77843807",
+    "cardId": 6,
+    "status": "PASS",
+    "bytes": 6731,
+    "sha256": "42fee8ff27453fa72c07c2b8b259df0e23dcb0517e9732df2aed1fa07558e2ab"
+  },
+  {
+    "username": "qa_77927263",
+    "cardId": 7,
+    "status": "SKIPPED",
+    "reason": "Card is REVOKED; no unlock or write was attempted"
+  },
+  {
+    "username": "ui_77937890",
+    "cardId": 8,
+    "status": "PASS",
+    "bytes": 6494,
+    "sha256": "ed612ea8cafbaea446aab7528ae13feae19ae3654a531213090e6b713ba2ea29"
+  }
+]

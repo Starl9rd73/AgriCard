@@ -1,0 +1,9 @@
+{
+  "status": "PASS",
+  "checks": [
+    "Existing DB and card data survived simulator restart",
+    "Area grants persist across restart",
+    "Autonomous irrigation starts and ends from simulated sensor threshold",
+    "Server independently expires idle token after 135 seconds"
+  ]
+}

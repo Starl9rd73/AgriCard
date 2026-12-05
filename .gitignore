@@ -1,0 +1,14 @@
+tools/
+data/
+logs/
+node_modules/
+**/target/
+**/build/
+.env
+*.log
+frontend/dist/
+backend/src/main/resources/static/
+**/.gradle/
+**/.idea/
+**/local.properties
+dist/
