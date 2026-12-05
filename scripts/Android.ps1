@@ -1,4 +1,4 @@
-param([string]$Device)
+param([string]$Device,[int]$Port=8180)
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
 $sdk=if($env:ANDROID_HOME){$env:ANDROID_HOME}else{"$env:LOCALAPPDATA\Android\Sdk"}
@@ -26,6 +26,6 @@ if(!$Device){
 $apk="$root\android\app\build\outputs\apk\debug\app-debug.apk"
 & $adb -s $Device install -r $apk
 if($LASTEXITCODE){throw 'APK installation failed'}
-& $adb -s $Device reverse tcp:8180 tcp:8180
+& $adb -s $Device reverse "tcp:$Port" "tcp:$Port"
 & $adb -s $Device shell am start -n vn.agricard.mobile/.MainActivity
-Write-Host 'In the app choose server http://127.0.0.1:8180 (USB reverse) or http://10.0.2.2:8180 (emulator).'
+Write-Host "In the Kotlin app choose server http://127.0.0.1:$Port (USB reverse) or http://10.0.2.2:$Port (emulator)."

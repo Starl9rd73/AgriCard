@@ -10,6 +10,8 @@ Kiosk web ───────────────────────�
                                           └── CardGateway → Java worker → Oracle Simulator :9085
 ```
 
+Chế độ Docker: Nginx/React → backend:8180 → db:5432; chỉ publish WEB_PORT (mặc định 8180). Client JAR Oracle và CAP được mount read-only bằng compose.card.yaml; Java worker Linux kết nối host.docker.internal:19085 tới simulator Windows, EEPROM riêng data/docker-card. Node/npm/Maven/JDK chỉ nằm trong build stages/image, không cần cài trên host cho phần web. App nhân viên hiện là Kotlin native, gọi trực tiếp REST; mã tại android/app/src/main/java/vn/agricard/mobile, không WebView.
+
 Kiosk không thể tự nhận mình là user qua `user_id`: phải có token BE cấp sau khi thẻ chấp nhận PIN và hồ sơ trả về khớp bản phát hành. Token nhân viên không dùng được cho API kiosk/admin. Token kiosk không dùng được cho API admin.
 
 ## Quan hệ DB

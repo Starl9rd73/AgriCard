@@ -1,4 +1,4 @@
 -------------------------------------------------------------------------------
 Test set: vn.agricard.CoreTest
 -------------------------------------------------------------------------------
-Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.313 s -- in vn.agricard.CoreTest
+Tests run: 7, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.676 s -- in vn.agricard.CoreTest

@@ -15,9 +15,10 @@ public class CardGateway {
       String sim = tools + "/tools/oracle-javacard-26.0";
       Process p =
           new ProcessBuilder(
-                  tools + "/tools/jdk-25.0.5+8/bin/java.exe",
+                  System.getenv("JAVA_HOME") + "/bin/" +
+                      (System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java"),
                   "--module-path",
-                  sim + "/client/AMService;" + sim + "/client/COMService",
+                  sim + "/client/AMService" + java.io.File.pathSeparator + sim + "/client/COMService",
                   "--add-modules",
                   "ALL-MODULE-PATH",
                   "-cp",

@@ -1,7 +1,7 @@
 import { chromium, request } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const base = "http://127.0.0.1:8180",
+const base = process.env.AGRI_BASE_URL || "http://127.0.0.1:8180",
   out = new URL("../../test-results/", import.meta.url);
 fs.mkdirSync(out, { recursive: true });
 const checks = [];
@@ -301,6 +301,7 @@ try {
   );
   await call("/employee/overview", qlogin.token, undefined, "GET", 401);
   pass("Revocation and account disable remove access");
+  await page.goto(base + "/admin");
   await page.getByLabel("Tên tài khoản").fill("admin");
   await page.getByLabel("Mật khẩu", { exact: true }).fill("AgriAdmin@2026");
   await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();

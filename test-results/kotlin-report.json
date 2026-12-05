@@ -1,0 +1,27 @@
+{
+  "status": "PASS",
+  "date": "2026-12-05",
+  "device": "Android API 37 x86_64 emulator (read-only, headless)",
+  "ui": "Kotlin native Android Views; no WebView",
+  "instrumentationTests": 1,
+  "elapsedSeconds": 108.476,
+  "checks": [
+    "Native login rejects wrong password and accepts correct password",
+    "Server URL configured in native dialog",
+    "Native back navigation from request form",
+    "Real DocumentsUI image selection and JPEG crop/compression",
+    "Vietnamese name, DOB picker, CCCD input with keyboard",
+    "PIN confirmation mismatch rejected before submit",
+    "Employee request submitted by native UI",
+    "Admin requests revision by API; native UI shows note and resubmits",
+    "Admin API issues actual Oracle card",
+    "Native card UI shows serial, employee photo and status",
+    "Card JPEG read by APDU matches native-uploaded request byte-for-byte; ASCII profile verified",
+    "Portrait/landscape rotation retains card and session",
+    "Wrong current account password rejected; new password saved and verified by re-login",
+    "Logout returns to native login",
+    "Unreachable server displays connection error; server config restored"
+  ],
+  "adminSteps": "Review and issue use admin REST API; employee steps use actual native controls",
+  "apkSha256": "a2b34673d2035e2308fab45463f16f01c6899fdf4ac2a2121af54ea3181ca70e"
+}

@@ -1,0 +1,15 @@
+.git
+.env
+data
+logs
+tools
+test-results
+**/node_modules
+**/target
+**/build
+**/.gradle
+**/.idea
+**/local.properties
+frontend/dist
+backend/src/main/resources/static
+dist

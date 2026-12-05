@@ -56,7 +56,9 @@ public class CardWorker {
       var tf =
           TerminalFactory.getInstance(
               "SocketCardTerminalFactoryType",
-              List.of(new InetSocketAddress("127.0.0.1", 9085)),
+              List.of(new InetSocketAddress(
+                  System.getenv().getOrDefault("AGRI_SIMULATOR_HOST", "127.0.0.1"),
+                  Integer.parseInt(System.getenv().getOrDefault("AGRI_SIMULATOR_PORT", "9085")))),
               "SocketCardTerminalProvider");
       card = tf.terminals().list().get(0).connect("*");
       if (p[0].equals("PROVISION")) {

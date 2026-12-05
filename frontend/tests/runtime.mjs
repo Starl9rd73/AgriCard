@@ -1,7 +1,7 @@
 import { request } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const http = await request.newContext({ baseURL: "http://127.0.0.1:8180" });
+const http = await request.newContext({ baseURL: (process.env.AGRI_BASE_URL || "http://127.0.0.1:8180") });
 let checks = [];
 async function api(path, token, body, expected = 200) {
   const r = await http.fetch("/api" + path, {

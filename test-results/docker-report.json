@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "date": "2026-12-05",
+  "web": "http://localhost:8181",
+  "services": [
+    "PostgreSQL 17-alpine",
+    "Spring Boot 3.5.0 / Temurin 25",
+    "Nginx 1.28-alpine / React 19"
+  ],
+  "checks": [
+    "Docker builds FE and BE with their libraries, no host Node/Maven/JDK for web",
+    "All 3 services healthy; frontend health includes HTML and API",
+    "23 API/UI scenario groups pass",
+    "Full UI employee request -> admin approve -> actual card -> kiosk command pass",
+    "Vietnamese titles and page text pass",
+    "Oracle Windows simulator reached from Linux worker via host.docker.internal:19085",
+    "8 demo photos round-trip through real APDU",
+    "docker compose down then up retains DB in named volume",
+    "After container recreation, all 8 card JPEGs still match",
+    "Windows Oracle Simulator stopped and restarted from persisted Docker EEPROM; all 8 demo photos verified again",
+    "PowerShell smoke test passes HTML/login/roles/DB/APDU without host Node",
+    "Windows direct deployment still passes HTML/login/roles/DB/APDU at port 8180"
+  ],
+  "scope": "Linux containers on this Windows Docker Desktop; Oracle runtime remains on Windows and is mounted read-only as client JARs plus CAP"
+}

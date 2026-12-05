@@ -2,7 +2,15 @@
 
 ## Đọc trước khi thao tác
 
-Đây là hệ thống nông trại **hoàn toàn ảo**, 1 farm An Nhiên, nhiều area, 1 kiosk ở cổng. Repo mới độc lập với agri-bot-mobileApp. Không cần thẻ, đầu đọc, ESP32, Docker, Eclipse hoặc PC/SC. Không xóa database/EEPROM hay thay cấu hình Java toàn máy để sửa lỗi. Giữ UTF-8 khi đọc/ghi mã và SQL; trên Windows PowerShell 5.1 dùng `-Encoding UTF8` / `WriteAllText(..., UTF8Encoding(false))`, tránh pipe Unicode qua công cụ mặc định ASCII.
+Đây là hệ thống nông trại **hoàn toàn ảo**, 1 farm An Nhiên, nhiều area, 1 kiosk ở cổng. Repo mới độc lập với agri-bot-mobileApp. Không cần thẻ, đầu đọc, ESP32, Eclipse hoặc PC/SC. Khuyên dùng Docker cho DB/BE/FE; bản chạy trực tiếp Windows vẫn được giữ. Không xóa database/EEPROM hay thay cấu hình Java toàn máy để sửa lỗi. Giữ UTF-8 khi đọc/ghi mã và SQL; trên Windows PowerShell 5.1 dùng `-Encoding UTF8` / `WriteAllText(..., UTF8Encoding(false))`, tránh pipe Unicode qua công cụ mặc định ASCII.
+
+## Ưu tiên triển khai Docker cho DB/BE/FE
+
+Clone → Docker Desktop Linux containers → `Docker-Setup.cmd`. Không cần cài riêng Node/npm/JDK/Maven/PostgreSQL. Xem **docker/README.md**: 3 service, SQL init, healthcheck, .env riêng, named volume, các lệnh start/stop và sao lưu. App Kotlin build riêng bằng Android Studio, không chạy trong container.
+
+Card nằm ngoài Docker: `Docker-Card.ps1 -SmartCardHome D:\SmartCard` build CAP/chạy jcsw Windows 19085 và mount client JAR/CAP vào backend Linux. Sau đó `Seed-Demo.ps1 -BaseUrl http://localhost:8180` để nạp thật. Giữ đồng bộ DB + .env key + EEPROM `data/docker-card`; không dùng EEPROM Windows trực tiếp cho Docker DB mới. Không chạy base compose để recreate backend sau khi bật card: giữ `-f compose.yaml -f compose.card.yaml` như hướng dẫn.
+
+Hai cách triển khai sau là lựa chọn độc lập. Không cần chạy cả Docker và backend Windows cùng lúc. Bản Windows dùng 8180/55432/9085; bản Docker chỉ publish cổng WEB_PORT, simulator riêng 19085. Máy này kiểm thử Docker ở 8181 để không xung đột bản Windows.
 
 ## Triển khai từ clone mới trên Windows x64
 
@@ -53,7 +61,7 @@ Nếu nhập SQL thủ công dùng psql `-v ON_ERROR_STOP=1 -f ...` theo thứ t
 
 ## Kiến trúc và đường đi dữ liệu
 
-React 19/Vite 7 → REST Spring Boot 3.5.0 → PostgreSQL 17.12 và Java worker → Oracle Java Card Simulator 26.0 qua TCP. Backend phục vụ luôn FE đã build, không cần chạy hai server khi demo. Cổng: web/API 8180, PG 55432, Simulator 9085. Android là Java Activity/WebView dùng cùng FE nhân viên, có file chooser và cấu hình URL; không phải native Kotlin UI riêng.
+React 19/Vite 7 → REST Spring Boot 3.5.0 → PostgreSQL 17.12 và Java worker → Oracle Java Card Simulator 26.0 qua TCP. Backend phục vụ luôn FE đã build, không cần chạy hai server khi demo. Cổng: web/API 8180, PG 55432, Simulator 9085. Android hiện là Kotlin native (Android Views), gọi API trực tiếp, không WebView. Xem android/README.md và native UI test NativeFlowTest.kt. Bản Java/WebView trước đây đã được thay thế.
 
 Admin tạo user → NV đăng nhập/gửi hồ sơ và PIN → admin xem/chọn bộ quyền/cấp → BE giải mã PIN trong bộ nhớ, nạp applet/profile/ảnh → đọc lại → ACTIVE. Kiosk chọn thẻ → OwnerPIN xác minh → BE kiểm tra user/card/group → chỉ hiện area được cấp; mọi lệnh được kiểm tra ở BE. Ảnh thật là byte JPEG persistent tối đa 12.288 byte, hồ sơ ASCII <=512 byte; DB giữ tên tiếng Việt. PIN lưu AES-GCM trong DB, OwnerPIN trên thẻ; API không trả PIN. Sai PIN/đổi PIN đều dùng bộ đếm của applet.
 
@@ -85,3 +93,11 @@ Android: `Build.ps1 -Android` cần Android SDK 37, dùng Gradle wrapper; có th
 - Chính sách phase này: hoàn thiện chức năng mô phỏng. Có BCrypt, AES-GCM, giới hạn PIN, kiểm tra quyền. HTTP, demo SCP03, chưa TLS/HSM/challenge-response/pentest; không trình bày đây là production-ready.
 
 AI tiếp nhận nên đọc README.md, ARCHITECTURE.md, TESTING.md, Handofff.md, kiểm tra trạng thái máy trước khi thay đổi, giữ repo/dữ liệu người dùng và chạy các kiểm thử phù hợp sau sửa.
+
+## Ảnh README và kiểm thử Kotlin
+
+`docs/images` là ảnh UI chạy thật (admin, ma trận, kiosk và Kotlin native). Giữ các link tương đối trong README để GitHub render. Chân dung AI gốc/ảnh thẻ vẫn ở demo/portraits, không trộn ảnh giới thiệu UI với chân dung.
+
+Nguồn Kotlin gồm MainActivity.kt, NativeUi.kt, ApiClient.kt, Portrait.kt. NativeFlowTest.kt là AndroidJUnitRunner/UIAutomator thực sự thao tác controls Android, không CDP/WebView. Test dùng Docker cổng 8181 qua adb reverse, cấp quyền local network API37, chọn ảnh qua DocumentsUI, nhập họ tên có dấu/date/CCCD/PIN, yêu cầu bổ sung/gửi lại, cấp card bằng admin API, so sánh ảnh APDU và hồ sơ ASCII, đổi mật khẩu, logout, mất kết nối. Không coi code build pass là UI pass; phải có kết quả `OK (1 test)` và ảnh tương ứng. Xem android/README.md. Các log/screenshot WebView cũ chỉ là lịch sử, không dùng thay bằng chứng Kotlin.
+
+Test web hỗ trợ `Test.ps1 -BaseUrl http://localhost:8181`; smoke test không cần Node: `Test-Docker.ps1 -WithCard` tự lấy port từ .env, hoặc bỏ WithCard khi chưa cấu hình thẻ. Bản Windows trực tiếp vẫn kiểm tra được bằng BaseUrl 8180. Không xóa Docker volume hoặc thẻ QA để làm báo cáo đẹp.

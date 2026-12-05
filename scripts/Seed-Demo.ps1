@@ -1,6 +1,7 @@
+param([string]$BaseUrl='http://127.0.0.1:8180')
 $ErrorActionPreference='Stop'
 $root=Split-Path $PSScriptRoot -Parent
-$base='http://127.0.0.1:8180/api'
+$base=$BaseUrl.TrimEnd('/')+'/api'
 function Api([string]$Path,[string]$Token,$Body){
  $callArgs=@{Uri="$base$Path";Method='GET';Headers=@{}}
  if($Token){$callArgs.Headers.Authorization="Bearer $Token"}

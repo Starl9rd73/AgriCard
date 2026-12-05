@@ -1,7 +1,7 @@
 import { chromium, request } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const base = "http://127.0.0.1:8180",
+const base = (process.env.AGRI_BASE_URL || "http://127.0.0.1:8180"),
   http = await request.newContext({ baseURL: base });
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 try {

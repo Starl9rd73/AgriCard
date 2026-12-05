@@ -12,3 +12,6 @@ backend/src/main/resources/static/
 **/.idea/
 **/local.properties
 dist/
+/test-results/native-progress.png
+/test-results/native-ui.xml
+/test-results/failure.png

@@ -2,7 +2,32 @@
 
 Hệ thống hoàn toàn ảo: **một farm, nhiều area, một kiosk ở cổng**, thẻ Java Card thực thi trong Oracle Simulator. Bản mới độc lập tại `D:\AgriCard`; repo `D:\agri-bot-mobileApp` không bị sửa.
 
-## Clone từ GitHub trên máy khác
+## Giao diện thực tế
+
+Ảnh chụp từ bản chạy và kiểm thử, lưu trong [docs/images](docs/images). App nhân viên là **Kotlin native**; admin và kiosk là React web.
+
+| Quản trị nông trại | Ma trận phân quyền theo area |
+|---|---|
+| ![Tổng quan admin](docs/images/admin-overview.png) | ![Ma trận quyền](docs/images/permission-matrix.png) |
+
+![Kiosk xác thực thẻ và điều khiển thiết bị](docs/images/kiosk.png)
+
+<p align="center">
+  <img src="docs/images/kotlin-login.png" width="260" alt="Đăng nhập Kotlin native" />
+  <img src="docs/images/kotlin-card.png" width="260" alt="Thẻ nhân viên trong app Kotlin" />
+</p>
+
+## Chạy nhanh bằng Docker (khuyến nghị cho DB/BE/FE)
+
+```powershell
+git clone https://github.com/phamcongthai/AgriCard.git D:\AgriCard
+cd D:\AgriCard
+.\Docker-Setup.cmd
+```
+
+Chỉ cần Docker Desktop với Linux containers; JDK/Maven/Node/npm/PostgreSQL được đóng gói trong Docker. Admin, kiosk và web nhân viên dùng cổng 8180. Oracle Simulator/cấp thẻ được thiết lập riêng theo **[docker/README.md](docker/README.md)**. App nhân viên là **Kotlin native**, mã trong `android`; không phải trang web bọc WebView.
+
+## Chạy trực tiếp trên Windows (không dùng Docker)
 
 ```powershell
 git clone https://github.com/phamcongthai/AgriCard.git D:\AgriCard
@@ -25,7 +50,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Start.ps
 | Giao diện | Địa chỉ | Tài khoản demo |
 |---|---|---|
 | Admin | http://localhost:8180/admin | `admin` / `AgriAdmin@2026` |
-| Nhân viên (web và app Android dùng cùng giao diện) | http://localhost:8180/employee | `nv01` / `NhanVien@2026` |
+| Nhân viên (web; app Kotlin gọi cùng API) | http://localhost:8180/employee | `nv01` / `NhanVien@2026` |
 | Kiosk | http://localhost:8180/kiosk | Chọn thẻ Nguyễn Minh An, PIN `123456` |
 
 `nv01` đã được cấp thẻ mẫu, dùng ảnh avatar minh họa, CCCD giả `000000000001`, có quyền điều khiển ở Nhà kính A và chỉ xem ở Vườn rau B. Không có quyền ở Vườn cây C. Muốn thử **toàn bộ quy trình từ đầu**, tạo tài khoản nhân viên mới trong admin.
@@ -51,7 +76,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Start.ps
 
 APK: `android\app\build\outputs\apk\debug\app-debug.apk` và bản bàn giao `dist\AgriCard-Employee.apk`.
 
-Đây là **Android client dùng WebView cho giao diện nhân viên responsive**, chung luồng và giao diện với web; có cấu hình máy chủ và chọn ảnh bằng trình chọn tệp Android. Không phải app native Kotlin viết lại toàn bộ giao diện.
+Đây là **app Android Kotlin native**, giao diện viết bằng Android Views, gọi REST API trực tiếp. Không dùng WebView. Có đăng nhập, hồ sơ/ảnh/PIN, trạng thái xét duyệt, thẻ được cấp, khu vực, đổi mật khẩu, cấu hình máy chủ và đăng xuất. Xem [android/README.md](android/README.md) để build và kiểm thử native UI.
 
 - Mở emulator trong Android Studio rồi chạy `Open-Android.cmd` để cài và mở app.
 - Hoặc PowerShell chỉ định đúng thiết bị:

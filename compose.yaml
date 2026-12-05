@@ -1,0 +1,61 @@
+name: agricard
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: agricard
+      POSTGRES_USER: agricard
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Run Docker-Setup.ps1 first}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/001-schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+      - ./database/002-demo.sql:/docker-entrypoint-initdb.d/002-demo.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U agricard -d agricard"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+  backend:
+    build:
+      context: .
+      dockerfile: docker/backend.Dockerfile
+    environment:
+      AGRI_DB_URL: jdbc:postgresql://db:5432/agricard
+      AGRI_DB_PASSWORD: ${DB_PASSWORD:?Run Docker-Setup.ps1 first}
+      AGRI_MASTER_KEY: ${AGRI_MASTER_KEY:?Run Docker-Setup.ps1 first}
+      AGRI_ADMIN_PASSWORD: ${ADMIN_PASSWORD:-AgriAdmin@2026}
+      AGRI_HOME: /app
+      SMARTCARD_HOME: /opt/smartcard
+      AGRI_SIMULATOR_HOST: host.docker.internal
+      AGRI_SIMULATOR_PORT: "19085"
+      DEBUG: "false"
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    healthcheck:
+      test: [CMD-SHELL, "curl -fsS http://localhost:8180/api/health >/dev/null"]
+      interval: 10s
+      timeout: 4s
+      start_period: 30s
+      retries: 12
+    restart: unless-stopped
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend.Dockerfile
+    ports:
+      - "${WEB_PORT:-8180}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD-SHELL, "wget -q -O /dev/null http://127.0.0.1/index.html && wget -q -O /dev/null http://127.0.0.1/api/health"]
+      interval: 10s
+      timeout: 4s
+      retries: 6
+    restart: unless-stopped
+volumes:
+  pgdata:
