@@ -37,6 +37,15 @@ Test cũng kiểm tra lệnh đổi PIN bị từ chối và trường hợp Sim
 
 ## Reset thẻ cũ sau khi cấp lại — 09/12/2026
 
+Chạy `python -B tests/reset_legacy_backup.py` từ thư mục gốc trên Windows với Docker Desktop, Oracle SDK 26.0 và cổng 19089 trống. Test build backend từ source hiện tại và lấy applet cùng worker v1 từ commit `889913d` trong lịch sử Git. Cả hai thẻ dùng chung một EEPROM tạm; PostgreSQL của test có dữ liệu riêng. [Test sao lưu và khởi động lại](tests/reset_legacy_backup.py)
+
+| Mốc kiểm tra | Kết quả |
+|---|---|
+| Thiếu EEPROM trong khi DB có thẻ | Reset trả lỗi, cả hai dòng thẻ và hồ sơ giữ nguyên. |
+| Ngay trước khi PostgreSQL xóa dòng v1 | Trigger `BEFORE DELETE` đọc được dump định dạng `PGDMP` và bản sao EEPROM có SHA-256 khớp ảnh gốc. Khôi phục dump vào DB riêng bằng `pg_restore` cho đủ hai thẻ và hồ sơ như trước reset. |
+| Sau reset mặc định | Dòng thẻ v1 đã xóa, hồ sơ v1 thành `REVOKED`. EEPROM gốc khớp từng byte với backup. Thẻ v2 vẫn `ACTIVE`, hồ sơ `ISSUED`; sau khi khởi động lại, admin đọc đúng hồ sơ/JPEG qua APDU, xác minh RSA và kiosk đăng nhập được bằng PIN cũ. |
+| Reset toàn bộ có chủ đích | `-AllCards` sao lưu đúng EEPROM, xóa hết dòng thẻ và bỏ bản EEPROM đang dùng trên bộ thử. |
+
 Chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\reset_legacy_cards.ps1` từ thư mục gốc. Test tạo container PostgreSQL 17 tạm, dùng schema của dự án và cùng tệp SQL với script reset. Ca hồi quy xác nhận dòng cấp lỗi bị xóa, thẻ v2 cấp lại vẫn `ACTIVE` và hồ sơ chung vẫn `ISSUED`. Hồ sơ chỉ có thẻ v1 chuyển sang `REVOKED`. Khi chọn `-AllCards`, thẻ v2 cũng bị xóa và hồ sơ của nó chuyển sang `REVOKED`. [Test hồi quy](tests/reset_legacy_cards.ps1)
 
 ## Hẹn giờ tưới trên Docker — 09/12/2026

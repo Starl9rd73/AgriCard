@@ -100,11 +100,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -S
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Seed-Demo.ps1 -BaseUrl http://localhost:8180
 ```
 
-Đổi URL theo WEB_PORT thực tế. Reset chỉ chạy trên Docker project `agricard`, kiểm tra label để tránh đụng security. Script dừng BE/FE main và Simulator main do script sở hữu, sao lưu DB bằng pg_dump rồi xóa các dòng thẻ v1. Hồ sơ chỉ chuyển sang `REVOKED` khi reset xóa hết thẻ gắn với hồ sơ đó. Nếu lần cấp đầu bị lỗi rồi cấp lại thành công, thẻ v2 vẫn `ACTIVE` và hồ sơ vẫn `ISSUED`. Script giữ lại user, quyền và log.
+Đổi URL theo WEB_PORT thực tế. Reset chỉ chạy trên Docker project `agricard`, kiểm tra label để tránh đụng security. Script dừng BE/FE main và Simulator main do script sở hữu, tạo `database.dump` bằng pg_dump, sao chép EEPROM và so SHA-256 với bản gốc trước khi xóa các dòng thẻ v1. Hồ sơ chỉ chuyển sang `REVOKED` khi reset xóa hết thẻ gắn với hồ sơ đó. Nếu lần cấp đầu bị lỗi rồi cấp lại thành công, thẻ v2 vẫn `ACTIVE` và hồ sơ vẫn `ISSUED`. Script giữ lại user, quyền và log.
 
-Nếu chưa có thẻ v2, chuyển EEPROM cũ vào backup để khởi động thẻ trắng. Nếu DB có v2, giữ EEPROM hỗn hợp để không làm mất v2; các applet cũ còn trong ảnh EEPROM nhưng không còn được hệ thống chấp nhận. **`-AllCards` xóa cả v2 và tạo lại EEPROM; chỉ dùng khi chủ hệ thống chủ động muốn reset toàn bộ thẻ.** Không có reset mặc định lúc startup.
+Nếu DB có cả v1 và v2, bản backup chứa toàn bộ EEPROM hỗn hợp. Khi khởi động lại, Simulator dùng EEPROM gốc để thẻ v2 tiếp tục hoạt động. Applet v1 còn trong ảnh nhưng đã mất liên kết trong DB. Nếu chỉ có v1 hoặc dùng `-AllCards`, script chỉ bỏ EEPROM gốc sau khi reset DB thành công để lần chạy sau tạo ảnh trắng. **`-AllCards` xóa cả v2; chỉ dùng khi chủ hệ thống chủ động muốn reset toàn bộ thẻ.**
 
-Backup: `data/card-crypto-backup/<timestamp>/database.dump` + `legacy-cards.eeprom`, bị Git ignore. Đây là backup để khôi phục có chủ đích; không tự restore lên DB đang hoạt động. Giữ đồng bộ DB + master key trong .env + EEPROM. Không `docker compose down -v` để chữa lỗi.
+Bản sao lưu hoàn tất nằm trong `data/card-crypto-backup/<timestamp>/`, gồm `database.dump` và `legacy-cards.eeprom` khi có ảnh thẻ. Thư mục còn đuôi `.partial` là lần sao lưu chưa hoàn tất. Nếu DB có thẻ mà thiếu EEPROM, ảnh rỗng hoặc bản sao lỗi, script dừng trước khi xóa thẻ. Giữ riêng master key trong `.env` tương ứng với bản backup. Chỉ khôi phục có chủ đích vào môi trường đích. Không có reset mặc định lúc startup. Không dùng `docker compose down -v` để chữa lỗi.
 
 Bản Windows không Docker vẫn có schema nâng cấp khi BE khởi động, nhưng script reset trên **chỉ dành cho Docker**. Nếu dùng DB Windows phải backup DB đó bằng pg_dump, áp dụng SQL 003 và thu hồi/cấp lại đúng môi trường; không dùng lẫn EEPROM Docker/Windows. Build lại bằng Build.cmd trước khi Start.cmd, không dùng JAR cũ.
 
