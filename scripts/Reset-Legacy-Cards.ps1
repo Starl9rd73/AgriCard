@@ -21,10 +21,11 @@ try{
  & docker cp database/003-card-crypto.sql "${db}:/tmp/card-crypto.sql"
  & docker exec $db psql -v ON_ERROR_STOP=1 -U agricard -d agricard -f /tmp/card-crypto.sql
  if($LASTEXITCODE){throw 'Migration failed'}
- $modern=& docker exec $db psql -At -U agricard -d agricard -c 'SELECT count(*) FROM cards WHERE crypto_version=2;'
+ $modern=& docker exec $db psql -At -U agricard -d agricard -c 'SELECT count(*) FROM cards WHERE crypto_version>=2;'
  if($LASTEXITCODE){throw 'Version check failed'}
- $where=if($AllCards){'TRUE'}else{'crypto_version<2'}
- & docker exec $db psql -v ON_ERROR_STOP=1 -U agricard -d agricard -c "WITH removed AS (DELETE FROM cards WHERE $where RETURNING request_id) UPDATE card_requests SET status='REVOKED',note='Card reset for AES/RSA reissue',updated_at=now() WHERE id IN (SELECT request_id FROM removed);"
+ $resetAll=$AllCards.IsPresent.ToString().ToLowerInvariant()
+ Get-Content -LiteralPath "$PSScriptRoot\sql\reset-legacy-cards.sql" -Raw -Encoding UTF8 |
+  docker exec -i $db psql -X -v ON_ERROR_STOP=1 -v "all_cards=$resetAll" -U agricard -d agricard -f -
  if($LASTEXITCODE){throw 'Legacy reset failed'}
  # Preserve mixed v1/v2 EEPROMs. A fresh v2 installation can archive the entire old EEPROM.
  $eeprom=[IO.Path]::GetFullPath((Join-Path $root 'data\docker-card\cards.eeprom'))

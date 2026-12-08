@@ -1,5 +1,9 @@
 # Kết quả kiểm thử
 
+## Reset thẻ cũ sau khi cấp lại — 09/12/2026
+
+Chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\reset_legacy_cards.ps1` từ thư mục gốc. Test tạo container PostgreSQL 17 tạm, dùng schema của dự án và cùng tệp SQL với script reset. Ca hồi quy xác nhận dòng cấp lỗi bị xóa, thẻ v2 cấp lại vẫn `ACTIVE` và hồ sơ chung vẫn `ISSUED`. Hồ sơ chỉ có thẻ v1 chuyển sang `REVOKED`. Khi chọn `-AllCards`, thẻ v2 cũng bị xóa và hồ sơ của nó chuyển sang `REVOKED`. [Test hồi quy](tests/reset_legacy_cards.ps1)
+
 ## Hẹn giờ tưới trên Docker — 09/12/2026
 
 Trên bộ demo đã cấp thẻ cho `nv01`, chạy `node --test tests/irrigation_timer.mjs` từ thư mục gốc khi bơm Nhà kính A đang online, tắt và ở chế độ thủ công. Test thứ hai khởi động lại container backend giữa chu kỳ. Khi kết thúc, bơm trở về trạng thái tắt và online.

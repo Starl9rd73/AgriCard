@@ -99,7 +99,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -S
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Seed-Demo.ps1 -BaseUrl http://localhost:8180
 ```
 
-Đổi URL theo WEB_PORT thực tế. Reset chỉ chạy trên Docker project `agricard`, kiểm tra label để tránh đụng security. Nó dừng BE/FE main và Simulator main do script sở hữu, pg_dump DB, xóa rows thẻ v1, chuyển yêu cầu tương ứng REVOKED, giữ user/quyền/log. Nếu chưa có thẻ v2, chuyển EEPROM cũ vào backup để khởi động thẻ trắng. Nếu DB có v2, giữ EEPROM hỗn hợp để không làm mất v2; các applet cũ còn trong ảnh EEPROM nhưng không còn được hệ thống chấp nhận. **`-AllCards` xóa cả v2 và tạo lại EEPROM; chỉ dùng khi chủ hệ thống chủ động muốn reset toàn bộ thẻ.** Không có reset mặc định lúc startup.
+Đổi URL theo WEB_PORT thực tế. Reset chỉ chạy trên Docker project `agricard`, kiểm tra label để tránh đụng security. Script dừng BE/FE main và Simulator main do script sở hữu, sao lưu DB bằng pg_dump rồi xóa các dòng thẻ v1. Hồ sơ chỉ chuyển sang `REVOKED` khi reset xóa hết thẻ gắn với hồ sơ đó. Nếu lần cấp đầu bị lỗi rồi cấp lại thành công, thẻ v2 vẫn `ACTIVE` và hồ sơ vẫn `ISSUED`. Script giữ lại user, quyền và log.
+
+Nếu chưa có thẻ v2, chuyển EEPROM cũ vào backup để khởi động thẻ trắng. Nếu DB có v2, giữ EEPROM hỗn hợp để không làm mất v2; các applet cũ còn trong ảnh EEPROM nhưng không còn được hệ thống chấp nhận. **`-AllCards` xóa cả v2 và tạo lại EEPROM; chỉ dùng khi chủ hệ thống chủ động muốn reset toàn bộ thẻ.** Không có reset mặc định lúc startup.
 
 Backup: `data/card-crypto-backup/<timestamp>/database.dump` + `legacy-cards.eeprom`, bị Git ignore. Đây là backup để khôi phục có chủ đích; không tự restore lên DB đang hoạt động. Giữ đồng bộ DB + master key trong .env + EEPROM. Không `docker compose down -v` để chữa lỗi.
 
