@@ -82,6 +82,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Seed-Demo.ps1 -Bas
 
 Clone mới tự tạo DB + schema mới và 8 nhân viên/ảnh demo; simulator tự sinh khóa khi cấp. Mở `http://localhost:8180/admin`. Không chạy Reset-Legacy trên clone mới vì không có thẻ cũ. Docker-Setup cài DB/BE/FE; Docker-Card build/verify CAP, khởi động jcsw 19085, gắn client JAR/CAP vào backend. CardWorker được biên dịch trong container. Chờ lệnh xác nhận backend/frontend healthy trước khi Seed.
 
+Cấu hình SCP03 phải khớp với Simulator quản lý EEPROM. Khi cài mới, cả hai chế độ ưu tiên `<SmartCardHome>/config/oracle-client.properties`, sau đó dùng `samples/client.config.properties` đi kèm Simulator 26.0. Windows Setup sao chép mẫu vào thư mục config khi thiếu. Docker gắn tệp được chọn ở chế độ chỉ đọc. Cách chỉ định tệp riêng và nâng cấp bản Docker cũ có trong [hướng dẫn Docker](../docker/README.md#phần-thẻ-thiết-lập-riêng-trên-windows).
+
 Ứng dụng nhân viên Kotlin giữ API cũ, không cần thêm UI RSA vào app. Build bằng Android Studio hoặc `android/gradlew.bat :app:assembleDebug`; chạy `scripts/Android.ps1 -Port 8180` để cài lên emulator và adb reverse. App chọn server `http://127.0.0.1:8180`. Điện thoại thật dùng IP LAN máy chủ thay localhost; đây chưa phải kiểm thử NFC.
 
 ## 7. Máy đã có bản cũ: pull và cấp lại
@@ -115,7 +117,7 @@ docker compose -f compose.yaml -f compose.card.yaml stop
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -Stop
 ```
 
-Không dừng process lạ đang chiếm port. Simulator phải lưu/đọc cùng `data/docker-card/cards.eeprom`. Trên máy phát triển hiện tại WEB_PORT=8181; nhánh security là project riêng và port8443, không cần dừng nó.
+Simulator phải lưu và đọc cùng `data/docker-card/cards.eeprom`. Xem `WEB_PORT` trong `.env` để mở bản Docker đang chạy. Nhánh security dùng project riêng.
 
 ## 9. Chạy kiểm thử
 

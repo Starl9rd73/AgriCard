@@ -22,7 +22,7 @@ Admin → **Thẻ đã cấp → Kiểm tra AES / RSA**. Cửa sổ đọc dữ 
 
 ![Màn hình kiểm chứng AES/RSA chạy thật](docs/images/card-crypto-admin.png)
 
-Trên máy phát triển hiện tại: **http://localhost:8181/admin**, admin `admin / AgriAdmin@2026`; 8 nhân viên demo `nv01`…`nv08 / NhanVien@2026`, PIN `123456`. Máy khác dùng `WEB_PORT` trong `.env` (mặc định 8180).
+Mở **http://localhost:8180/admin** với cổng mặc định, hoặc dùng cổng `WEB_PORT` trong `.env`. Tài khoản demo gồm admin `admin / AgriAdmin@2026` và 8 nhân viên `nv01`…`nv08 / NhanVien@2026`, PIN `123456`.
 
 **Bàn giao triển khai và giải thích code:** [Handofff.md](Handofff.md) → [Handoff AES/RSA chi tiết](docs/CARD-CRYPTO-HANDOFF.md). **Kịch bản báo cáo và kiểm thử:** [docs/CARD-CRYPTO-REPORT.md](docs/CARD-CRYPTO-REPORT.md).
 
@@ -93,7 +93,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Start.ps
 4. Admin → **Yêu cầu cấp thẻ → Xem hồ sơ**. Có thể yêu cầu bổ sung hoặc từ chối kèm lý do. Khi duyệt, chọn bộ quyền rồi **Duyệt và cấp thẻ**. PIN không hiển thị trong admin.
 5. BE tạo instance AID riêng, nạp PIN, hồ sơ ASCII không dấu và ảnh JPEG qua APDU. Đọc lại cả ảnh và hồ sơ để đối chiếu; chỉ sau thành công mới đánh dấu thẻ ACTIVE.
 6. Admin → **Thẻ đã cấp → Đọc thẻ** để xem ảnh/hồ sơ được đọc thực sự từ Simulator.
-7. Mở kiosk. Chưa đăng nhập thì được xem thông số công khai. **Kết nối thẻ ảo** mô phỏng thao tác đưa thẻ vào đầu đọc, chọn thẻ rồi nhập PIN. Applet `OwnerPIN` kiểm tra PIN; BE xác minh danh tính đọc từ thẻ.
+7. Mở kiosk và chọn **Kết nối thẻ ảo**. Chọn thẻ rồi nhập PIN. Worker xác minh chữ ký của thẻ trên một thử thách RSA mới bằng khóa công khai đã đăng ký. Applet kiểm tra PIN qua `OwnerPIN`, rồi backend đối chiếu hồ sơ trước khi cấp phiên.
 8. Sau xác thực chỉ hiện area được cấp. Chọn area, bật/tắt bơm, đèn, tưới hẹn giờ, hoặc cấu hình tự động nếu có quyền. Lệnh đi qua SENT rồi SUCCESS khi thiết bị ảo xác nhận; lịch sử hiển thị toàn bộ nhân viên của area đó.
 9. Admin có thể đặt thiết bị **offline** ở Areas & thiết bị. Lệnh tới thiết bị offline thất bại và có lịch sử; không báo thành công giả.
 10. **Đổi PIN** ở kiosk cần PIN cũ và xác nhận PIN mới. PIN mới được cập nhật lên thẻ và bản mã hóa trong DB.
@@ -152,7 +152,7 @@ Mỗi thẻ là một Applet instance/AID độc lập, trong cùng EEPROM của
 - Đổi PIN cập nhật bản mã trên thẻ và DB. PIN không bắt buộc đổi lần đầu vì nhân viên đã tự chọn.
 - Hồ sơ có dấu giữ trong DB, bản không dấu được ghi thẻ; ảnh JPEG thực sự nằm trong bộ nhớ persistent của Applet.
 - Admin cấp quyền, nhân viên không tự sửa vai trò/bộ quyền. BE kiểm tra quyền ở mọi lệnh điều khiển và truy cập lịch sử riêng.
-- HTTP và khóa SCP03 demo dành cho localhost/LAN mô phỏng. Chưa phải bản production, chưa triển khai TLS, HSM, chống giả mạo thẻ bằng challenge–response hoặc pentest. Phase bảo mật sẽ làm riêng như đã thống nhất.
+- Nhánh `main` xác thực thẻ bằng RSA challenge–response trước khi kiểm tra PIN. SCP03 dùng cho bước cài applet trên Simulator. Web/API dùng HTTP nội bộ. TLS, HSM và kiểm thử bảo mật production nằm ngoài phạm vi demo này.
 
 ## Build và kiểm thử
 

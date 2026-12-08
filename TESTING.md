@@ -1,5 +1,13 @@
 # Kết quả kiểm thử
 
+## Cài mới bằng Docker và SCP03 — 09/12/2026
+
+Đã chạy `Docker-Setup.ps1`, `Docker-Card.ps1`, `Seed-Demo.ps1` và `Test-Docker.ps1 -WithCard` với volume PostgreSQL mới, EEPROM mới và Oracle Simulator 26.0 trên Windows. Backend Linux đọc trực tiếp `samples/client.config.properties` của Simulator qua bind mount chỉ đọc. Trước khi cấp, bảng `cards` có 0 dòng.
+
+Cả 8 thẻ `nv01`…`nv08` đạt trạng thái ACTIVE v2 với 8 public key riêng. Hồ sơ và JPEG đọc qua APDU khớp dữ liệu demo. Từng thẻ trả hai bản ghi AES-GCM đầu tiên (hồ sơ và ảnh), mỗi bản ghi 228 byte. Chữ ký RSA-2048 trên 8 thử thách khác nhau đều được xác minh độc lập bằng public key trong DB. Đăng nhập kiosk thành công với từng thẻ và trả đúng nhóm khu vực.
+
+Trên Edge, màn hình admin của `nv01` hiển thị **RSA hợp lệ** và ciphertext cho 5 trường hồ sơ. Kiosk hiển thị Nhà kính A, Vườn rau B và đăng xuất thành công. [Kết quả từng thẻ và giao diện](test-results/docker-scp03-install.json)
+
 ## Main AES/RSA — 08/12/2026
 
 Kết quả mới và giới hạn tại **[docs/CARD-CRYPTO-REPORT.md](docs/CARD-CRYPTO-REPORT.md)**. Đã kiểm tra 10 unit, 49 APDU, 10 crypto API/UI, 23 hồi quy và quy trình UI đầy đủ. 8 ảnh demo đã đọc lại từ applet AES/RSA. Các mục bên dưới là lịch sử kiểm thử trước tích hợp; không dùng số cũ để thay thế bằng chứng mới.

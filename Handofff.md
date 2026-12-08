@@ -16,7 +16,7 @@ Clone → Docker Desktop Linux containers → `Docker-Setup.cmd`. Không cần c
 
 Card nằm ngoài Docker: `Docker-Card.ps1 -SmartCardHome D:\SmartCard` build CAP/chạy jcsw Windows 19085 và mount client JAR/CAP vào backend Linux. Sau đó `Seed-Demo.ps1 -BaseUrl http://localhost:8180` để nạp thật. Giữ đồng bộ DB + .env key + EEPROM `data/docker-card`; không dùng EEPROM Windows trực tiếp cho Docker DB mới. Không chạy base compose để recreate backend sau khi bật card: giữ `-f compose.yaml -f compose.card.yaml` như hướng dẫn.
 
-Hai cách triển khai sau là lựa chọn độc lập. Không cần chạy cả Docker và backend Windows cùng lúc. Bản Windows dùng 8180/55432/9085; bản Docker chỉ publish cổng WEB_PORT, simulator riêng 19085. Máy này kiểm thử Docker ở 8181 để không xung đột bản Windows.
+Hai cách triển khai sau là lựa chọn độc lập. Bản Windows dùng 8180/55432/9085. Bản Docker công bố cổng `WEB_PORT` (mặc định 8180) và dùng Simulator riêng ở 19085. Nếu bản Windows đang giữ cổng 8180, có thể chọn 8181 khi cài mới bằng Docker.
 
 ## Triển khai từ clone mới trên Windows x64
 
@@ -69,11 +69,11 @@ Nếu nhập SQL thủ công dùng psql `-v ON_ERROR_STOP=1 -f ...` theo thứ t
 
 React 19/Vite 7 → REST Spring Boot 3.5.0 → PostgreSQL 17.12 và Java worker → Oracle Java Card Simulator 26.0 qua TCP. Backend phục vụ luôn FE đã build, không cần chạy hai server khi demo. Cổng: web/API 8180, PG 55432, Simulator 9085. Android hiện là Kotlin native (Android Views), gọi API trực tiếp, không WebView. Xem android/README.md và native UI test NativeFlowTest.kt. Bản Java/WebView trước đây đã được thay thế.
 
-Admin tạo user → NV đăng nhập/gửi hồ sơ và PIN → admin xem/chọn bộ quyền/cấp → BE giải mã PIN trong bộ nhớ, nạp applet/profile/ảnh → đọc lại → ACTIVE. Kiosk chọn thẻ → OwnerPIN xác minh → BE kiểm tra user/card/group → chỉ hiện area được cấp; mọi lệnh được kiểm tra ở BE. Ảnh thật là byte JPEG persistent tối đa 12.288 byte, hồ sơ ASCII <=512 byte; DB giữ tên tiếng Việt. PIN lưu AES-GCM trong DB, OwnerPIN trên thẻ; API không trả PIN. Sai PIN/đổi PIN đều dùng bộ đếm của applet.
+Admin tạo user → NV gửi hồ sơ và PIN → admin chọn bộ quyền và cấp thẻ → worker nạp applet, ghi và đọc lại hồ sơ/ảnh, kiểm tra RSA → backend lưu public key và chuyển thẻ sang ACTIVE. Tại kiosk, worker xác minh thử thách RSA bằng public key đã đăng ký, applet kiểm tra PIN rồi backend đối chiếu hồ sơ và cấp phiên. Hồ sơ ASCII tối đa 512 byte và JPEG tối đa 12.288 byte được applet mã hóa bằng AES-GCM. DB giữ tên tiếng Việt, ảnh và PIN mã hóa. OwnerPIN quản lý bộ đếm số lần thử trên thẻ.
 
 Các bảng: app_users, permission_groups, permission_entries, areas, card_requests, cards, devices, sensors, sensor_readings, action_logs; schema_migrations hiện v2 và FK user_group_fk được backend áp dụng. Không thêm farm table khi chưa đổi yêu cầu 1 farm. Thẻ, user và request liên kết bằng FK; ảnh giữ trong request/card để hiển thị nhưng chức năng Đọc thẻ lấy thật qua APDU.
 
-Applet: `card/src/vn/agricard/card/EmployeeApplet.java`; worker: `bridge/CardWorker.java`; API: `backend/src/main/java/vn/agricard/Api.java`; UI: `frontend/src/{Admin,Employee,Kiosk}.jsx`. Worker nhận PIN qua stdin, không qua argv/log. Operation PHOTO dành cho script maintenance, xác thực PIN rồi ghi/đọc ảnh; không vượt khóa OwnerPIN. `Apply-Demo-Photos.mjs` chỉ dành cho dataset kiểm thử cũ theo runtimeUserId, không dùng thay Seed-Demo trên máy mới.
+Mã liên quan nằm ở `card/src/vn/agricard/card/EmployeeApplet.java`, `bridge/CardWorker.java`, `backend/src/main/java/vn/agricard/Api.java` và `frontend/src/{Admin,Employee,Kiosk}.jsx`. Worker nhận PIN qua stdin. Với giao thức v2, lệnh bảo trì PHOTO xác minh RSA bằng public key đã đăng ký trước khi kiểm tra PIN và ghi ảnh. `Apply-Demo-Photos.mjs` thuộc bộ dữ liệu thử cũ và chưa truyền public key cho worker v2. Dùng `Seed-Demo.ps1` để cấp và đối chiếu ảnh trên bản cài mới.
 
 ## Build và kiểm thử
 
@@ -96,7 +96,7 @@ Android: `Build.ps1 -Android` cần Android SDK 37, dùng Gradle wrapper; có th
 - Cổng bận: tìm đúng PID/CommandLine trước, chỉ Stop bản AgriCard sở hữu tiến trình; không kill tất cả java/postgres.
 - Kiểm tra logs/backend.log, backend.err, simulator.err, bridge.err. Không bật DEBUG request body vì có PIN. Nếu SDK/VC runtime thiếu, khắc phục đúng dependency; không báo thành công khi chưa verify APDU.
 - Chữ dấu `?` đã mất trong file nguồn không sửa bằng đổi font. Sửa đúng chuỗi Unicode, build FE và đóng gói backend rồi kiểm tra `document.title`/nội dung trong browser. Khi còn bản cache cũ dùng Ctrl+F5.
-- Chính sách phase này: hoàn thiện chức năng mô phỏng. Có BCrypt, AES-GCM, giới hạn PIN, kiểm tra quyền. HTTP, demo SCP03, chưa TLS/HSM/challenge-response/pentest; không trình bày đây là production-ready.
+- Phạm vi `main` gồm BCrypt, AES-GCM, RSA challenge–response, giới hạn PIN và kiểm tra quyền. Bản mô phỏng dùng HTTP nội bộ và cấu hình SCP03 dành cho Simulator.
 
 AI tiếp nhận nên đọc README.md, ARCHITECTURE.md, TESTING.md, Handofff.md, kiểm tra trạng thái máy trước khi thay đổi, giữ repo/dữ liệu người dùng và chạy các kiểm thử phù hợp sau sửa.
 

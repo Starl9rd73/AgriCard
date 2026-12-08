@@ -42,6 +42,10 @@ Linux backend dùng Java worker kết nối `host.docker.internal:19085`, không
 powershell -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -SmartCardHome D:\SmartCard
 ```
 
+**Cấu hình SCP03.** Lần cài mới, script dùng `<SmartCardHome>/config/oracle-client.properties` nếu có, tiếp theo là `samples/client.config.properties` của đúng bộ Simulator 26.0. Script ghi đường dẫn vào `ORACLE_CLIENT_PROPERTIES` trong `.env`. Docker gắn riêng tệp đó ở chế độ chỉ đọc khi cấp thẻ. Có thể đặt biến này trước khi chạy script để chọn cấu hình riêng cho EEPROM Docker.
+
+Bản Docker cũ đã có EEPROM và `ORACLE_SIMULATOR_DIR` nhưng chưa có `ORACLE_CLIENT_PROPERTIES` tiếp tục dùng `config/oracle-client.demo.properties` như trước. Nếu bản cài đó từng lỗi ngay lần cấp đầu tiên với Simulator mặc định, đặt `ORACLE_CLIENT_PROPERTIES` trỏ tới `samples/client.config.properties` của Simulator, tạo lại backend với card overlay rồi chạy lại `Seed-Demo.ps1`. Giữ nguyên volume PostgreSQL và EEPROM.
+
 Nếu simulator còn chạy, script từ chối cổng bận; không tự kill tiến trình. Dừng đúng bản:
 
 ```powershell

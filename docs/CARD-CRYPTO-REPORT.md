@@ -13,7 +13,7 @@
 
 ## Demo với cô — khoảng 5 phút
 
-1. Mở `http://localhost:8181/admin` trên máy phát triển này (`WEB_PORT` máy khác có thể 8180), đăng nhập `admin / AgriAdmin@2026`.
+1. Mở `http://localhost:8180/admin` với cổng mặc định hoặc thay bằng `WEB_PORT` trong `.env`, đăng nhập `admin / AgriAdmin@2026`.
 2. Thẻ đã cấp → tìm Nguyễn Minh An → **Kiểm tra AES / RSA**. Giải thích 5 trường hồ sơ và ảnh. Từng ô cho thấy giá trị đọc sau giải mã và các byte ciphertext tương ứng; đây không phải 5 khóa AES độc lập.
 3. Cuộn xuống xem nonce/ciphertext/tag của record đầu hồ sơ và ảnh. Bấm lại Kiểm tra: challenge thay đổi, ciphertext không đổi vì mới đọc chứ chưa ghi lại.
 4. Xem chữ ký 256 byte và public key. Nói rõ public key kiểm tra chữ ký, không dùng giải mã hồ sơ; khóa riêng RSA/AES không được xuất.
