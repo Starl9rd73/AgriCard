@@ -38,7 +38,9 @@ Muốn demo từ đầu: tạo NV mới, app Kotlin hoặc `/employee` gửi ả
 
 Chi tiết APDU: đọc không PIN bị chặn; challenge thiếu byte bị chặn; chữ ký thật hợp lệ, sai khóa/challenge bị từ chối; hồ sơ 512 byte và JPEG 12.288 byte đọc lại đúng; ghi cùng dữ liệu có nonce/ciphertext mới; offset/độ dài vượt giới hạn bị chặn; deselect mất trạng thái PIN; khóa PIN3; EEPROM restart giữ dữ liệu và khóa. Có thử cấp **16 instance** trên một Simulator tạm, khóa khác nhau, thẻ đầu vẫn đọc đúng sau các lượt cấp.
 
-Kiểm tra tính toàn vẹn GCM: test tự tạo một bản CAP tạm từ nguồn production và chỉ thêm lệnh phá dữ liệu trong bản đó; sửa ciphertext, sửa tag, tráo record đều bị từ chối 6982. CAP production được kiểm tra từ chối lệnh phá 7F bằng 6D00. Không có backdoor thử nghiệm trong applet bàn giao.
+Để kiểm tra tính toàn vẹn GCM, bộ test tạo CAP thử nghiệm trong thư mục tạm. Ba hồ sơ tổng hợp tạo ra ba lỗi khi ghi vào bộ nhớ thẻ. Test xác nhận từng thay đổi bằng cách đọc lại ciphertext và tag qua APDU. Khi đọc hồ sơ để giải mã, cả ba trường hợp đều trả `6982`. CAP production cũng đã trả `6D00` cho INS `7F`. [Kết quả từng phép kiểm tra](../test-results/card-crypto-apdu.json)
+
+Ngày 09/12/2026, lần chạy lại trên Oracle Simulator 26.0 đạt 25/25 kiểm tra với CAP production và 24/24 với CAP thử nghiệm. Dữ liệu PostgreSQL của tám thẻ demo và tám hồ sơ có cùng mã băm trước và sau. Cả tám thẻ vẫn là v2 `ACTIVE`, với hồ sơ `ISSUED`. Simulator demo ở cổng 19085 chạy liên tục trong suốt lần kiểm thử.
 
 Kiểm tra trust boundary: trên thẻ test mới, thay public key DB bằng khóa của nhân viên khác → cả kiosk và diagnostic từ chối; finally khôi phục public key. Không dùng khóa đọc từ chính thẻ trong quá trình login để thay thế khóa đã đăng ký.
 

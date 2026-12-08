@@ -1,10 +1,9 @@
-"""Actual Oracle APDU tests, two disposable simulators. No employee card is modified.
-The second CAP is generated from production source with test-only corruption hooks;
-those hooks are never compiled into the production CAP or committed as an applet.
-"""
+"""Oracle APDU tests on two disposable simulators with separate EEPROMs."""
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -12,7 +11,12 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-TOOLS = Path(os.environ.get("SMARTCARD_HOME", "D:/SmartCard"))
+if os.environ.get("SMARTCARD_HOME"):
+    TOOLS = Path(os.environ["SMARTCARD_HOME"]).resolve()
+elif Path("D:/SmartCard/tools/oracle-javacard-26.0/runtime/bin/jcsw.exe").is_file():
+    TOOLS = Path("D:/SmartCard")
+else:
+    TOOLS = ROOT / "tools/SmartCard"
 JAVA = TOOLS / "tools/jdk-25.0.5+8/bin/java.exe"
 SIM = TOOLS / "tools/oracle-javacard-26.0"
 MODULES = os.pathsep.join(str(SIM / f"client/{p}") for p in ("AMService", "COMService"))
@@ -30,9 +34,9 @@ def run(command, **kwargs):
     return p.stdout
 
 def worker(work, port, operation, aid, extra="", photo="", public=""):
-    env = dict(os.environ, AGRI_SIMULATOR_PORT=str(port))
+    env = dict(os.environ, AGRI_SIMULATOR_HOST="127.0.0.1", AGRI_SIMULATOR_PORT=str(port))
     output = run([JAVA, "--module-path", MODULES, "--add-modules", "ALL-MODULE-PATH",
-                  "-cp", work / "bridge/build", "CardWorker", TOOLS, work],
+                  "-cp", work / "bridge/build", "CardWorker", work, work],
                  input=f"{operation};{aid};313233343536;{extra};{photo};{public}\n", env=env)
     lines = [x for x in output.splitlines() if x.startswith(("OK|", "SW|", "ERROR|"))]
     if not lines or not lines[-1].startswith("OK|"):
@@ -58,26 +62,48 @@ def start(work, port, restore=False):
 def stop(p, log):
     p.terminate(); p.wait(timeout=15); log.close()
 
-def suite(tamper, port):
+def scp03_config():
+    # Use the same resolver as Windows Setup and Docker-Card. Return only its path.
+    path = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+                "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\n"
+                "& ./scripts/Get-CardClientConfig.ps1 -SmartCardHome $env:SMARTCARD_HOME"],
+               cwd=ROOT, env=dict(os.environ, SMARTCARD_HOME=str(TOOLS)), encoding="utf-8")
+    return Path(path.strip())
+
+def make_gcm_fixture(work):
+    source = work / "card/src/vn/agricard/card/EmployeeApplet.java"
+    # Only the three synthetic profiles in CardCryptoProbe append 1, 2 or 3 bytes at 400.
+    # Damage the stored records after that write. The read/decrypt code and APDUs stay identical.
+    faults = """
+    if (type == 0x30 && offset == 400) {
+      switch (n) {
+        case 1: info[12] ^= 1; break;
+        case 2: info[212] ^= 1; break;
+        case 3:
+          Util.arrayCopyNonAtomic(info, (short) 0, record, (short) 0, RECORD);
+          Util.arrayCopyNonAtomic(info, RECORD, info, (short) 0, RECORD);
+          Util.arrayCopyNonAtomic(record, (short) 0, info, RECORD, RECORD);
+          break;
+      }
+    }"""
+    text, count = re.subn(r"\bJCSystem\s*\.\s*commitTransaction\s*\(\s*\)\s*;",
+                          lambda match: match.group() + faults, source.read_text(encoding="utf-8"))
+    if count != 1:
+        raise ValueError(f"Expected one record write commit in EmployeeApplet, found {count}")
+    source.write_text(text, encoding="utf-8")
+
+def suite(tamper, port, client_config):
     with tempfile.TemporaryDirectory(prefix="card-crypto-", dir=ROOT / "data") as folder:
         work = Path(folder)
+        (work / "config").mkdir()
+        shutil.copyfile(client_config, work / "config/oracle-client.properties")
         (work / "scripts").mkdir()
         shutil.copy(ROOT / "scripts/Build-Card.ps1", work / "scripts")
         shutil.copytree(ROOT / "card", work / "card", ignore=shutil.ignore_patterns("build"))
         (work / "bridge").mkdir()
         shutil.copy(ROOT / "bridge/CardWorker.java", work / "bridge")
         if tamper:
-            source = work / "card/src/vn/agricard/card/EmployeeApplet.java"
-            text = source.read_text(encoding="utf-8")
-            text = text.replace("      default: ISOException.throwIt", """
-      case 0x7f: require(); receive(a); info[(short) (input[0] & 255)] ^= 1; break;
-      case 0x7e:
-        require();
-        Util.arrayCopyNonAtomic(info, (short) 0, record, (short) 0, RECORD);
-        Util.arrayCopyNonAtomic(info, RECORD, info, (short) 0, RECORD);
-        Util.arrayCopyNonAtomic(record, (short) 0, info, RECORD, RECORD); break;
-      default: ISOException.throwIt""")
-            source.write_text(text, encoding="utf-8")
+            make_gcm_fixture(work)
         run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", work / "scripts/Build-Card.ps1"], env=dict(os.environ, SMARTCARD_HOME=str(TOOLS)))
         run([JAVA.with_name("javac.exe"), "-cp", JARS + os.pathsep + str(work / "bridge/build"),
              "-d", work / "bridge/build", ROOT / "bridge/CardCryptoProbe.java"])
@@ -95,11 +121,13 @@ def suite(tamper, port):
             passed("actual persistent encrypted profile/photo records")
             if not tamper:
                 other = worker(work, port, "PROVISION", "F04147524903AA0002", profile.hex(), image.hex())
-                assert first[3] != other[3]
+                enrolled_keys = {first[3], other[3]}
+                assert len(enrolled_keys) == 2
                 passed("each applet instance has its own RSA key pair")
                 for i in range(3, 17):
                     extra = worker(work, port, "PROVISION", f"F04147524903AA{i:04X}", profile.hex(), image.hex())
-                    assert extra[3] != first[3]
+                    assert extra[3] not in enrolled_keys
+                    enrolled_keys.add(extra[3])
                 check = worker(work, port, "INSPECT", aid, public=first[3])
                 assert check[1:3] == first[1:3]
                 passed("16 employees provisioned with separate keys; shared crypto engines preserve first card")
@@ -115,9 +143,19 @@ def suite(tamper, port):
             stop(p, log)
 
 if __name__ == "__main__":
+    if not __debug__:
+        raise SystemExit("Run without -O so the APDU assertions are enabled")
     (ROOT / "data").mkdir(exist_ok=True)
-    suite(False, 19086)
-    suite(True, 19087)
+    config = scp03_config()
+    suite(False, 19086, config)
+    production_count = len(RESULTS)
+    suite(True, 19087, config)
+    fixture_count = len(RESULTS) - production_count
+    if (production_count, fixture_count) != (25, 24):
+        raise AssertionError(f"Incomplete APDU coverage: production={production_count}, fixture={fixture_count}")
+    report = {"completedAt": datetime.now(timezone.utc).isoformat(), "production": production_count,
+              "fixture": fixture_count, "checks": RESULTS, "total": len(RESULTS)}
     output = ROOT / "test-results/card-crypto-apdu.json"
     output.parent.mkdir(exist_ok=True)
-    output.write_text(json.dumps({"checks": RESULTS, "total": len(RESULTS)}, indent=2), encoding="utf-8")
+    output.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"PASS {len(RESULTS)} APDU checks ({production_count} production, {fixture_count} fixture)")

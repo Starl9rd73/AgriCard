@@ -66,7 +66,7 @@ CLA `80`. P1/P2 = offset big-endian cho lệnh dữ liệu. Các lệnh không c
 | 61 | Public exponent | Công khai |
 | 62 | Ký challenge đúng 32 byte, trả chữ ký 256 byte | PIN đã được khởi tạo; được gọi trước VERIFY PIN |
 
-Sai CLA → 6E00; INS không có → 6D00; thiếu xác minh PIN/tag sai → 6982. `0x7E/0x7F` **không có trong CAP production**; chỉ được chèn vào một bản CAP test tạm để phá ciphertext/tag/đổi vị trí record khi chạy bài kiểm tra.
+Applet trả `6E00` khi CLA sai, `6D00` khi INS chưa được hỗ trợ và `6982` khi thiếu xác minh PIN hoặc tag sai. Bộ test kiểm tra ba lỗi GCM bằng cách ghi ba hồ sơ tổng hợp qua APDU thông thường trên CAP thử nghiệm.
 
 ## 6. Máy bạn: clone mới và triển khai
 
@@ -136,7 +136,11 @@ node .\tests\workflow.mjs
 node .\tests\vietnamese.mjs
 ```
 
-APDU test chỉ dùng Python stdlib, Java/Oracle đang cài, PowerShell; chạy 2 Simulator tạm 19086/19087, tự dọn thư mục tạm/process. Test thứ hai tạo bản CAP tạm chèn hook phá dữ liệu; CAP main không bị sửa. Web crypto test tạo một user/thẻ test riêng, đổi khóa DB **chỉ của thẻ test này**, khôi phục bằng finally, rồi cố ý khóa PIN. Vì vậy cần Docker main local và quyền `docker exec`; không chạy vào production. Các test scenario/workflow cũng tạo dữ liệu demo và đổi cấu hình mô phỏng. Xem kết quả/tên fixtures trong báo cáo, không tự xóa tài khoản thật để dọn test.
+Test APDU tìm SDK theo thứ tự `SMARTCARD_HOME`, `D:\SmartCard`, rồi `tools/SmartCard` trong repo. Nếu đặt `SMARTCARD_HOME`, hãy trỏ biến này tới SDK muốn dùng. Test chọn tệp SCP03 bằng cùng script với Docker-Card (xem mục 6), rồi sao chép tệp vào thư mục tạm của từng worker.
+
+Simulator ở `127.0.0.1:19086` chạy 25 kiểm tra với CAP production. Simulator ở `127.0.0.1:19087` chạy 24 kiểm tra với CAP thử nghiệm. Mỗi Simulator dùng EEPROM riêng. Ba ca GCM lần lượt thay đổi ciphertext, thay đổi tag và tráo hai bản ghi. Test đọc lại các bản ghi mã hóa, so sánh từng byte với thay đổi dự kiến rồi yêu cầu đọc hồ sơ và kiểm tra mã `6982`. Chạy xong, test dọn hai Simulator và thư mục tạm. [Kết quả APDU](../test-results/card-crypto-apdu.json)
+
+Web crypto test tạo một user/thẻ test riêng, đổi khóa DB **chỉ của thẻ test này**, khôi phục bằng finally, rồi cố ý khóa PIN. Vì vậy cần Docker main local và quyền `docker exec`; không chạy vào production. Các test scenario/workflow cũng tạo dữ liệu demo và đổi cấu hình mô phỏng. Xem kết quả/tên fixtures trong báo cáo, không tự xóa tài khoản thật để dọn test.
 
 Kiểm thử Android thật trên emulator (không giả lập kết quả): đặt `ANDROID_HOME` tới Android SDK, `JAVA_HOME` tới JDK; build `:app:assembleDebug :app:assembleDebugAndroidTest`. Với emulator đã boot ổn định, dùng adb install cả APK app/test, `adb reverse tcp:8181 tcp:8181`, rồi `adb shell am instrument -w -r -e class vn.agricard.mobile.NativeFlowTest vn.agricard.mobile.test/androidx.test.runner.AndroidJUnitRunner`. Bài test hiện dùng URL 127.0.0.1:8181; nếu máy bạn chạy 8180 thì sửa URL test hoặc đổi reverse `tcp:8181 tcp:8180`. Không dùng `pm clear` vào app đang chứa dữ liệu người dùng; lần kiểm thử này dùng emulator read-only tạm. Kết quả phải có `OK (1 test)`, không chỉ dựa vào exit code adb (adb có thể trả 0 dù test fail).
 

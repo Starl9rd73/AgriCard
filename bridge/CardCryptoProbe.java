@@ -13,14 +13,46 @@ public final class CardCryptoProbe {
 
   static void sw(Card c, int ins, int offset, byte[] data, boolean read, int expected)
       throws Exception {
+    sw(c, ins, offset, data, read, expected,
+        "SW " + Integer.toHexString(expected) + " INS " + Integer.toHexString(ins));
+  }
+
+  static void sw(Card c, int ins, int offset, byte[] data, boolean read, int expected, String name)
+      throws Exception {
     try {
       CardWorker.send(c, ins, offset, data, read);
-      throw new AssertionError("Expected SW " + expected);
+      throw new AssertionError(name + ": read or command unexpectedly succeeded");
     } catch (CardWorker.SW e) {
-      check(
-          e.value == expected,
-          "SW " + Integer.toHexString(expected) + " INS " + Integer.toHexString(ins));
+      if (e.value != expected)
+        throw new AssertionError(name + ": unexpected SW " + Integer.toHexString(e.value));
+      System.out.println("PASS " + name);
     }
+  }
+
+  static void gcmFault(Card c, byte[] profile, int tailLength, String name) throws Exception {
+    byte[] prefix = Arrays.copyOf(profile, 400);
+    CardWorker.write(c, 0x30, prefix);
+    if (!Arrays.equals(prefix, CardWorker.read(c, 0x40, 400)))
+      throw new AssertionError(name + ": original profile did not roundtrip");
+    byte[] first = CardWorker.send(c, 0x42, 0, null, true);
+    byte[] second = CardWorker.send(c, 0x42, 200, null, true);
+
+    // In the fixture CAP the length of this final write selects a single storage fault.
+    CardWorker.send(c, 0x30, 400, Arrays.copyOfRange(profile, 400, 400 + tailLength), false);
+    switch (tailLength) {
+      case 1 -> first[12] ^= 1;
+      case 2 -> first[212] ^= 1;
+      case 3 -> {
+        byte[] originalFirst = first;
+        first = second;
+        second = originalFirst;
+      }
+      default -> throw new IllegalArgumentException("Unknown GCM fixture");
+    }
+    if (!Arrays.equals(first, CardWorker.send(c, 0x42, 0, null, true))
+        || !Arrays.equals(second, CardWorker.send(c, 0x42, 200, null, true)))
+      throw new AssertionError(name + ": stored records did not match the expected fault");
+    sw(c, 0x40, 0, null, true, 0x6982, name + " (SW 6982)");
   }
 
   public static void main(String[] args) throws Exception {
@@ -81,15 +113,9 @@ public final class CardCryptoProbe {
           Arrays.equals(profile, CardWorker.read(c, 0x40, 512)),
           "data persists after deselect/reselect");
       if (args.length > 2 && args[2].equals("tamper-fixture")) {
-        // These commands exist ONLY in the generated disposable test CAP.
-        CardWorker.send(c, 0x7f, 0, new byte[] {12}, false);
-        sw(c, 0x40, 0, null, true, 0x6982);
-        CardWorker.send(c, 0x7f, 0, new byte[] {12}, false);
-        CardWorker.send(c, 0x7f, 0, new byte[] {(byte) 212}, false);
-        sw(c, 0x40, 0, null, true, 0x6982);
-        CardWorker.send(c, 0x7f, 0, new byte[] {(byte) 212}, false);
-        CardWorker.send(c, 0x7e, 0, new byte[0], false);
-        sw(c, 0x40, 0, null, true, 0x6982);
+        gcmFault(c, profile, 1, "GCM rejects modified ciphertext");
+        gcmFault(c, profile, 2, "GCM rejects modified tag");
+        gcmFault(c, profile, 3, "GCM rejects swapped profile records");
       } else {
         sw(c, 0x7f, 0, new byte[] {12}, false, 0x6d00);
       }

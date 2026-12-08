@@ -1,4 +1,7 @@
 {
+  "completedAt": "2026-12-08T18:07:08.066967+00:00",
+  "production": 25,
+  "fixture": 24,
   "checks": [
     {
       "name": "production CAP actual provisioning/readback",
@@ -169,15 +172,15 @@
       "status": "PASS"
     },
     {
-      "name": "fixture: SW 6982 INS 40",
+      "name": "fixture: GCM rejects modified ciphertext (SW 6982)",
       "status": "PASS"
     },
     {
-      "name": "fixture: SW 6982 INS 40",
+      "name": "fixture: GCM rejects modified tag (SW 6982)",
       "status": "PASS"
     },
     {
-      "name": "fixture: SW 6982 INS 40",
+      "name": "fixture: GCM rejects swapped profile records (SW 6982)",
       "status": "PASS"
     },
     {
