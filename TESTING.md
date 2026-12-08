@@ -1,5 +1,16 @@
 # Kết quả kiểm thử
 
+## Gói chuyển máy Windows có và chưa có APK — 09/12/2026
+
+Chạy `python -B tests/prepare_transfer.py` trên Windows với PostgreSQL 17 trong `tools/pgsql`, cổng 55432 trống và bộ công cụ Android để build APK debug. Có thể dùng `--postgres-home <đường-dẫn>` để chọn nơi chứa binary PostgreSQL. [Test hồi quy](tests/prepare_transfer.py)
+
+| Dữ liệu nguồn | Kết quả xuất và khôi phục |
+|---|---|
+| Chưa build Android, chưa có thư mục `dist` | `Prepare-Transfer.ps1` tạo gói thành công. `Restore-Transfer.ps1` khôi phục đúng bản ghi PostgreSQL từ gói. |
+| Có APK debug build từ mã Android của repo | Gói chứa `dist/AgriCard-Employee.apk`. SHA-256 khớp APK nguồn và DB khôi phục đúng bản ghi thử. |
+
+Cả hai ca dùng cluster PostgreSQL tạm, cấu hình và EEPROM mẫu. Test so sánh từng byte của cấu hình và EEPROM sau khi đóng gói.
+
 ## Đổi PIN trong test web AES/RSA — 09/12/2026
 
 Từ `frontend`, chạy `node tests/card-crypto-pin-isolation.mjs` với `AGRI_BASE_URL` và `AGRI_TEST_DB_CONTAINER` của một stack thử đã cấp tám thẻ demo. Lệnh chạy hai ca liên tiếp, mỗi ca cấp một thẻ thử riêng. [Test hồi quy](frontend/tests/card-crypto-pin-isolation.mjs)

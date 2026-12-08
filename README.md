@@ -177,7 +177,7 @@ Không copy riêng source và không copy nóng thư mục PostgreSQL đang ch�
 powershell -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Prepare-Transfer.ps1 -Destination D:\AgriCard-Transfer-New
 ```
 
-Script dừng app, tạo PostgreSQL backup, chép JDK/Maven/Oracle SDK/Simulator/PostgreSQL, source, APK và dữ liệu thẻ. Copy **toàn bộ thư mục mới** sang máy Windows của bạn, tốt nhất vào đường dẫn ngắn như `D:\AgriCard`.
+Script dừng app, tạo PostgreSQL backup, chép JDK/Maven/Oracle SDK/Simulator/PostgreSQL, source và dữ liệu thẻ. Có thể xuất gói ngay cả khi chưa build Android. Nếu đã chạy `Build.ps1 -Android`, gói sẽ có `dist/AgriCard-Employee.apk`. Copy **toàn bộ thư mục mới** sang máy Windows của bạn, tốt nhất vào đường dẫn ngắn như `D:\AgriCard`.
 
 Trên máy đích: **Restore.cmd một lần → Start.cmd**. Có bản PostgreSQL mới riêng, không cần Docker hay cài dịch vụ hệ thống. Để dev tiếp, cài Node.js và Android Studio/SDK trên máy đích nếu chưa có. Giữ các tệp giấy phép công cụ đi kèm, không công khai gói dữ liệu có khóa/PIN mã hóa.
 
