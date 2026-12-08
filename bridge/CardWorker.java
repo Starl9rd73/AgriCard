@@ -159,6 +159,15 @@ public class CardWorker {
         if (p.length < 6 || p[5].isBlank())
           throw new GeneralSecurityException("Missing enrolled key");
         authenticate(card, p[5]); // RSA succeeds before any PIN/data operation.
+        if (p[0].equals("READ_PENDING") || p[0].equals("INSPECT_PENDING")) {
+          // An interrupted CHANGE may never have reached the card. Reserve the remaining
+          // attempts for the cardholder once any PIN attempt has already failed.
+          if (version[1] != 3) {
+            System.out.println("ERROR|PinConfirmationRequired");
+            return;
+          }
+          p[0] = p[0].equals("READ_PENDING") ? "READ" : "INSPECT";
+        }
         if (p[0].equals("INSPECT")) {
           send(card, 0x20, 0, H.parseHex(p[2]), false);
           byte[] st = send(card, 0x50, 0, null, true);

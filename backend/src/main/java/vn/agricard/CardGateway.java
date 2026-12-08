@@ -74,6 +74,9 @@ public class CardGateway {
               .reduce((a, b) -> b)
               .orElse("ERROR");
       String[] v = result.split("\\|", -1);
+      if (v.length > 1 && ((v[0].equals("ERROR") && v[1].equals("PinConfirmationRequired"))
+          || (operation.endsWith("_PENDING") && v[0].equals("SW") && v[1].equalsIgnoreCase("63c2"))))
+        throw new Api.Fault(409, "Cần xác nhận PIN hiện tại bằng cách đăng nhập lại tại kiosk.");
       if (v.length > 1 && v[0].equals("ERROR") && v[1].equals("GeneralSecurityException"))
         throw new Api.Fault(
             401, "Không xác thực được RSA của thẻ. Kiểm tra khóa công khai đã đăng ký.");

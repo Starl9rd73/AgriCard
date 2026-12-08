@@ -1,5 +1,16 @@
 # Kết quả kiểm thử
 
+## Đổi PIN bị gián đoạn — 09/12/2026
+
+Chạy `python -B tests/pin_recovery.py` từ thư mục gốc với Docker Desktop và bộ Oracle SDK dùng cho test APDU. Test cấp một thẻ trên Simulator tạm ở cổng 19088, với EEPROM, DB và master key riêng. Sau khi thẻ xác nhận đổi PIN, một trigger của DB thử nghiệm chặn lệnh cập nhật `pin_cipher`. Test dừng đột ngột container backend, kiểm tra hai bản PIN đã xác nhận trong DB vẫn là bản cũ, rồi khởi động lại.
+
+| Lần sử dụng đầu tiên sau khởi động lại | Kết quả |
+|---|---|
+| Nhân viên nhập PIN mới tại kiosk | Đăng nhập đúng thẻ, truy cập được khu vực. Admin đọc lại đúng hồ sơ và từng byte JPEG qua APDU. |
+| Admin đọc thẻ trước khi nhân viên đăng nhập | Admin đọc được hồ sơ và JPEG. Hai bản PIN trong DB đã đồng bộ, sau đó kiosk đăng nhập được bằng PIN mới. |
+
+Test cũng kiểm tra lệnh đổi PIN bị từ chối và trường hợp Simulator mất kết nối trước khi thẻ nhận lệnh. Khi Simulator trở lại, admin yêu cầu đọc hoặc kiểm tra thẻ bốn lần. Chủ thẻ sau đó vẫn đăng nhập được bằng PIN cũ. [Test hồi quy](tests/pin_recovery.py) · [Kết quả chạy](test-results/pin-recovery.txt)
+
 ## Reset thẻ cũ sau khi cấp lại — 09/12/2026
 
 Chạy `powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\reset_legacy_cards.ps1` từ thư mục gốc. Test tạo container PostgreSQL 17 tạm, dùng schema của dự án và cùng tệp SQL với script reset. Ca hồi quy xác nhận dòng cấp lỗi bị xóa, thẻ v2 cấp lại vẫn `ACTIVE` và hồ sơ chung vẫn `ISSUED`. Hồ sơ chỉ có thẻ v1 chuyển sang `REVOKED`. Khi chọn `-AllCards`, thẻ v2 cũng bị xóa và hồ sơ của nó chuyển sang `REVOKED`. [Test hồi quy](tests/reset_legacy_cards.ps1)

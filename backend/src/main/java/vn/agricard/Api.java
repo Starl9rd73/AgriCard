@@ -721,12 +721,9 @@ public class Api implements ApplicationRunner {
   }
 
   @PostMapping("/admin/cards/{cid}/read")
-  Object readCard(HttpServletRequest r, @PathVariable long cid) {
+  synchronized Object readCard(HttpServletRequest r, @PathVariable long cid) {
     session(r, "ADMIN");
-    var c = one("SELECT * FROM cards WHERE id=?", cid);
-    need(c.get("status").equals("ACTIVE"), "Chỉ đọc thẻ đang hoạt động.");
-    String[] result =
-        cardCall(c, "READ", vault.decrypt(c.get("pin_cipher").toString()), "", "");
+    String[] result = readWithStoredPin(cid, "READ");
     return Map.of(
         "profile",
         new String(HexFormat.of().parseHex(result[1]), StandardCharsets.US_ASCII),
@@ -750,8 +747,34 @@ public class Api implements ApplicationRunner {
         "Thẻ cũ chưa có AES/RSA. Thu hồi và cấp lại thẻ.");
   }
 
+  // Caller holds the card row lock until both DB copies and the pending change commit.
+  private void saveConfirmedPin(Map<String, Object> c, String encrypted) {
+    db.update("UPDATE cards SET pin_cipher=?,pending_pin_cipher=NULL WHERE id=?", encrypted, c.get("id"));
+    db.update("UPDATE card_requests SET pin_cipher=? WHERE id=?", encrypted, c.get("request_id"));
+  }
+
+  private void verifyProfile(Map<String, Object> c, String[] result) {
+    String profile = new String(HexFormat.of().parseHex(result[1]), StandardCharsets.US_ASCII);
+    need(profile.equals(c.get("profile_ascii")), "Danh tính trên thẻ không khớp hồ sơ.");
+  }
+
+  private String[] readWithStoredPin(long card, String operation) {
+    return tx.execute(t -> {
+      var c = one("SELECT * FROM cards WHERE id=? FOR UPDATE", card);
+      need(c.get("status").equals("ACTIVE"), "Chỉ đọc thẻ đang hoạt động.");
+      String pending = (String) c.get("pending_pin_cipher");
+      if (pending == null)
+        return cardCall(c, operation, vault.decrypt((String) c.get("pin_cipher")), "", "");
+      String[] result = cardCall(c, operation + "_PENDING", vault.decrypt(pending), "", "");
+      verifyProfile(c, result);
+      saveConfirmedPin(c, pending);
+      log(0, null, null, "PIN_SYNC", (String) c.get("serial"), "SUCCESS");
+      return result;
+    });
+  }
+
   @PostMapping("/admin/cards/{cid}/crypto")
-  Object inspectCrypto(HttpServletRequest r, @PathVariable long cid) {
+  synchronized Object inspectCrypto(HttpServletRequest r, @PathVariable long cid) {
     Session z = session(r, "ADMIN");
     var c = one("SELECT * FROM cards WHERE id=?", cid);
     need(c.get("status").equals("ACTIVE"), "Chỉ kiểm tra thẻ đang hoạt động.");
@@ -769,7 +792,7 @@ public class Api implements ApplicationRunner {
         c.get("serial").toString(),
         verified ? "SUCCESS" : "REJECTED");
     if (!verified) throw new Fault(401, "RSA: thẻ không khớp khóa công khai đã đăng ký.");
-    String[] data = cardCall(c, "INSPECT", vault.decrypt(c.get("pin_cipher").toString()), "", "");
+    String[] data = readWithStoredPin(cid, "INSPECT");
     return Map.ofEntries(
         Map.entry("aid", c.get("aid")),
         Map.entry("serial", c.get("serial")),
@@ -797,13 +820,28 @@ public class Api implements ApplicationRunner {
   }
 
   @PostMapping("/kiosk/login")
-  Object kioskLogin(@RequestBody Map<String, Object> b) {
+  synchronized Object kioskLogin(@RequestBody Map<String, Object> b) {
     long card = id(b, "cardId");
     String pin = pin(b, "pin");
+    var login = tx.execute(t -> verifyKioskCard(card, pin));
+    if (login.rejection() != null) throw login.rejection();
+    var c = login.card();
+    long uid = num(c.get("user_id"));
+    Session z = new Session(uid, card, "KIOSK");
+    log(uid, null, null, "CARD_LOGIN", c.get("serial").toString(), "SUCCESS");
+    return Map.of(
+        "token", token(z), "name", c.get("full_name"), "photo", c.get("photo"),
+        "serial", c.get("serial"), "expiresAt", z.last + 135000);
+  }
+
+  // Commit failed-attempt auditing and PIN_BLOCKED before returning a rejection to the kiosk.
+  private record CardLogin(Map<String, Object> card, Fault rejection) {}
+
+  private CardLogin verifyKioskCard(long card, String pin) {
     var c =
         one(
             "SELECT c.*,u.active,u.full_name FROM cards c JOIN app_users u ON u.id=c.user_id WHERE"
-                + " c.id=?",
+                + " c.id=? FOR UPDATE OF c",
             card);
     need(
         c.get("status").equals("ACTIVE") && Boolean.TRUE.equals(c.get("active")),
@@ -823,24 +861,15 @@ public class Api implements ApplicationRunner {
         db.update("UPDATE cards SET status='PIN_BLOCKED' WHERE id=?", card);
         sessions.entrySet().removeIf(x -> x.getValue().card == card);
       }
-      throw e;
+      return new CardLogin(c, e);
     }
-    String profile = new String(HexFormat.of().parseHex(result[1]), StandardCharsets.US_ASCII);
-    need(profile.equals(c.get("profile_ascii")), "Danh tính trên thẻ không khớp hồ sơ.");
-    long uid = num(c.get("user_id"));
-    Session z = new Session(uid, card, "KIOSK");
-    log(uid, null, null, "CARD_LOGIN", c.get("serial").toString(), "SUCCESS");
-    return Map.of(
-        "token",
-        token(z),
-        "name",
-        c.get("full_name"),
-        "photo",
-        c.get("photo"),
-        "serial",
-        c.get("serial"),
-        "expiresAt",
-        z.last + 135000);
+    verifyProfile(c, result);
+    if (c.get("pending_pin_cipher") != null || !pin.equals(vault.decrypt((String) c.get("pin_cipher")))) {
+      // A successful card login also repairs a stale PIN left by an older backend.
+      saveConfirmedPin(c, vault.encrypt(pin));
+      log(0, null, null, "PIN_SYNC", (String) c.get("serial"), "SUCCESS");
+    }
+    return new CardLogin(c, null);
   }
 
   @GetMapping("/kiosk/areas")
@@ -856,36 +885,42 @@ public class Api implements ApplicationRunner {
   }
 
   @PostMapping("/kiosk/pin")
-  Object changePin(HttpServletRequest r, @RequestBody Map<String, Object> b) {
+  synchronized Object changePin(HttpServletRequest r, @RequestBody Map<String, Object> b) {
     Session z = session(r, "KIOSK");
     String old = pin(b, "oldPin"), fresh = pin(b, "newPin");
     need(!old.equals(fresh), "PIN mới phải khác PIN hiện tại.");
-    var c = one("SELECT * FROM cards WHERE id=?", z.card);
-    try {
-      cardCall(
-          c, "CHANGE",
-          old,
-          HexFormat.of().formatHex(fresh.getBytes(StandardCharsets.US_ASCII)),
-          "");
-    } catch (Fault e) {
-      if (e.status == 423) {
-        db.update("UPDATE cards SET status='PIN_BLOCKED' WHERE id=?", z.card);
-        sessions.entrySet().removeIf(entry -> entry.getValue().card == z.card);
-      }
-      log(z.user, null, null, "PIN_CHANGE_FAILED", "Không xác thực được PIN hiện tại", "REJECTED");
-      throw e;
-    }
+    // Commit the intent BEFORE issuing CHANGE. A crash during the following transaction
+    // leaves the old confirmed PIN and the encrypted candidate available for reconciliation.
     String encrypted = vault.encrypt(fresh);
-    tx.executeWithoutResult(
-        t -> {
-          db.update("UPDATE cards SET pin_cipher=? WHERE id=?", encrypted, z.card);
-          db.update(
-              "UPDATE card_requests SET pin_cipher=? WHERE id=(SELECT request_id FROM cards WHERE"
-                  + " id=?)",
-              encrypted,
-              z.card);
-        });
-    log(z.user, null, null, "PIN_CHANGE", "Đổi PIN thành công", "SUCCESS");
+    if (db.update("UPDATE cards SET pending_pin_cipher=? WHERE id=? AND status='ACTIVE' "
+        + "AND pending_pin_cipher IS NULL", encrypted, z.card) != 1)
+      throw new Fault(409, "Vui lòng đăng nhập lại tại kiosk để xác nhận PIN hiện tại.");
+    Fault failure = tx.execute(t -> {
+      var c = one("SELECT * FROM cards WHERE id=? FOR UPDATE", z.card);
+      if (!encrypted.equals(c.get("pending_pin_cipher")) || !"ACTIVE".equals(c.get("status")))
+        throw new Fault(409, "Trạng thái thẻ đã thay đổi. Vui lòng đăng nhập lại.");
+      try {
+        cardCall(c, "CHANGE", old, HexFormat.of().formatHex(fresh.getBytes(StandardCharsets.US_ASCII)), "");
+      } catch (Fault e) {
+        // Transport failures have an unknown outcome. Keep the pending PIN in that case.
+        if (e.status == 503) {
+          log(z.user, null, null, "PIN_CHANGE_PENDING", (String) c.get("serial"), "PENDING");
+          return new Fault(503, "Chưa xác nhận được kết quả đổi PIN. Khi có kết nối, "
+              + "hãy đăng nhập lại tại kiosk bằng PIN hiện tại.");
+        }
+        db.update("UPDATE cards SET pending_pin_cipher=NULL WHERE id=?", z.card);
+        if (e.status == 423) {
+          db.update("UPDATE cards SET status='PIN_BLOCKED' WHERE id=?", z.card);
+          sessions.entrySet().removeIf(entry -> entry.getValue().card == z.card);
+        }
+        log(z.user, null, null, "PIN_CHANGE_FAILED", "Thẻ từ chối đổi PIN", "REJECTED");
+        return e;
+      }
+      saveConfirmedPin(c, encrypted);
+      log(z.user, null, null, "PIN_CHANGE", "Đổi PIN thành công", "SUCCESS");
+      return null;
+    });
+    if (failure != null) throw failure;
     z.last = System.currentTimeMillis();
     return Map.of("ok", true);
   }

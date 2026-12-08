@@ -32,7 +32,8 @@ Không dùng jCardSim để tuyên bố thay cho kiểm thử Oracle. Không th�
 - Mỗi đoạn: 200 byte plaintext (phần cuối đệm 0), AES-GCM ciphertext 200 byte, nonce CSPRNG 12 byte mới mỗi lần ghi, tag 16 byte. AAD 5 byte: loại 0x30/0x31 + offset 2 byte big-endian + độ dài thật 2 byte. Tag gắn dữ liệu với đúng loại/vị trí/độ dài.
 - GCM không cần PKCS padding. Đệm 0 phục vụ kích thước record cố định, độ dài gốc được giữ riêng. Dữ liệu giải mã chỉ được trả sau khi tag hợp lệ. Mỗi record commit transaction; toàn bộ ảnh nhiều record không phải một transaction duy nhất. Ghi/cấp lỗi không chuyển ACTIVE; retry dùng instance AID mới.
 - Scratch buffers dùng RAM transient và bộ xử lý GCM/RSA/random được chia sẻ trong cùng package context để không hết tài nguyên khi cài nhiều nhân viên. Mỗi thao tác init lại đúng khóa của instance. Khóa, PIN, ciphertext, độ dài vẫn riêng từng instance. Chỉ basic channel, request nối tiếp qua synchronized gateway; chưa hỗ trợ APDU xen kẽ đa logical channel.
-- PIN quản lý bằng OwnerPIN(3,8); không nằm trong chuỗi hồ sơ. Backend giữ bản PIN mã hóa bằng Vault để admin có thể đọc thẻ mà không biết PIN. Đổi PIN cập nhật thẻ trước rồi DB. Không tuyên bố DB/host bị chiếm vẫn an toàn tuyệt đối.
+- Applet dùng OwnerPIN(3,8). PostgreSQL giữ PIN đã xác nhận dưới dạng mã hóa bằng Vault. Khi đổi PIN, backend lưu riêng PIN mới đã mã hóa vào `cards.pending_pin_cipher` trước khi gửi lệnh tới thẻ. Khi thẻ xác nhận, backend cập nhật PIN của thẻ và hồ sơ cấp thẻ, đồng thời xóa giá trị chờ trong cùng giao dịch.
+- Nếu backend dừng giữa hai bước, lần đăng nhập kiosk thành công sẽ đồng bộ PIN mà thẻ vừa xác nhận sau khi kiểm tra RSA và đối chiếu hồ sơ. Admin cũng có thể đọc thẻ trước: khi bộ đếm còn đủ ba lượt, worker kiểm tra PIN đang chờ. Nếu PIN đó chưa có hiệu lực hoặc bộ đếm đã giảm, giao diện yêu cầu chủ thẻ đăng nhập kiosk với PIN hiện tại. Backend ghi sự kiện `PIN_SYNC` khi đồng bộ thành công.
 
 ## 4. Luồng nghiệp vụ
 
