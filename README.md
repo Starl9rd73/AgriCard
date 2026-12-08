@@ -75,6 +75,8 @@ Nhấp đúp **Start.cmd**, hoặc PowerShell:
 powershell -NoProfile -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Start.ps1 -Open
 ```
 
+`Start.cmd` báo sẵn sàng khi tiến trình Java chạy JAR của thư mục hiện tại giữ cổng 8180 và `/api/health` trả `UP`. Nếu Docker hoặc ứng dụng khác giữ cổng, script báo `Port 8180 conflict` kèm tên tiến trình và PID. Khi dùng bản Docker, mở trực tiếp địa chỉ web của stack. Muốn chạy bản Windows đồng thời, chọn cổng `WEB_PORT` khác cho Docker.
+
 | Giao diện | Địa chỉ | Tài khoản demo |
 |---|---|---|
 | Admin | http://localhost:8180/admin | `admin` / `AgriAdmin@2026` |

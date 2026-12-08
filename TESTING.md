@@ -1,5 +1,16 @@
 # Kết quả kiểm thử
 
+## Nhận diện backend Windows trên cổng 8180 — 09/12/2026
+
+Chạy hai ca từ thư mục gốc trên Windows. [Test hồi quy](tests/windows_start.py)
+
+| Lệnh | Điều kiện chạy | Kết quả |
+|---|---|---|
+| `python -B tests/windows_start.py docker` | Docker đang phục vụ AgriCard trên 8180, API trả `UP` | Script trả mã lỗi, nêu cổng, tên tiến trình và PID giữ cổng trước khi đọc cấu hình hoặc khởi động dịch vụ Windows. |
+| `python -B tests/windows_start.py windows` | Có JAR từ `mvn -f backend/pom.xml package`, PostgreSQL 17 và bộ SmartCard của repo. Các cổng 8180, 55432, 9085 đang trống. | Khởi động mới thành công. Chạy lại khi file PID đã cũ vẫn báo sẵn sàng với cùng PID Java và sửa lại file. Một bản sao repo khác báo xung đột dù có cùng PID trong file và API trả `UP`. |
+
+Ca Windows chép JAR vào thư mục tạm, tạo PostgreSQL và EEPROM riêng. Có thể truyền `--postgres-home` (thư mục chứa `bin/pg_ctl.exe`) và `--smartcard-home` (thư mục chứa `tools`) để dùng bộ công cụ có sẵn. Nếu frontend Docker của demo đang giữ 8180, tạm dừng riêng frontend để chạy ca Windows rồi khởi động lại frontend.
+
 ## Đổi PIN bị gián đoạn — 09/12/2026
 
 Chạy `python -B tests/pin_recovery.py` từ thư mục gốc với Docker Desktop và bộ Oracle SDK dùng cho test APDU. Test cấp một thẻ trên Simulator tạm ở cổng 19088, với EEPROM, DB và master key riêng. Sau khi thẻ xác nhận đổi PIN, một trigger của DB thử nghiệm chặn lệnh cập nhật `pin_cipher`. Test dừng đột ngột container backend, kiểm tra hai bản PIN đã xác nhận trong DB vẫn là bản cũ, rồi khởi động lại.
