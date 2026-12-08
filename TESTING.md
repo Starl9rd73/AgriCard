@@ -1,5 +1,18 @@
 # Kết quả kiểm thử
 
+## Hẹn giờ tưới trên Docker — 09/12/2026
+
+Trên bộ demo đã cấp thẻ cho `nv01`, chạy `node --test tests/irrigation_timer.mjs` từ thư mục gốc khi bơm Nhà kính A đang online, tắt và ở chế độ thủ công. Test thứ hai khởi động lại container backend giữa chu kỳ. Khi kết thúc, bơm trở về trạng thái tắt và online.
+
+| Ca hồi quy | Kết quả quan sát từ lúc bơm xác nhận lệnh tưới |
+|---|---|
+| Hẹn 5 giây, chuyển bơm offline rồi gửi `OFF` | API trả HTTP 409 và ghi `OFF/FAILED`. Bơm vẫn offline khi tự tắt sau 5,187 giây. |
+| Hẹn 25 giây, khởi động lại backend khi bơm đang bật | Sau khi đăng nhập lại, bơm vẫn bật và giữ nguyên hạn ban đầu. Bơm tự tắt sau tổng cộng 25,164 giây. |
+
+Cả hai ca kiểm tra trạng thái tắt qua API và đúng một sự kiện hệ thống `IRRIGATION_END` thành công cho chu kỳ. [Kết quả chạy hai test](test-results/irrigation-timer.tap)
+
+Trong một stack Docker riêng, PostgreSQL còn lưu bơm đang bật với hạn đã qua trước khi backend khởi động. Khi backend khởi động, bơm chuyển sang tắt và ghi một `IRRIGATION_END`. Một bơm thứ hai trong cùng stack cũng hoàn tất chu kỳ tự động 2 giây theo ngưỡng độ ẩm, với đủ `AUTO_START` và `AUTO_END`.
+
 ## Cài mới bằng Docker và SCP03 — 09/12/2026
 
 Đã chạy `Docker-Setup.ps1`, `Docker-Card.ps1`, `Seed-Demo.ps1` và `Test-Docker.ps1 -WithCard` với volume PostgreSQL mới, EEPROM mới và Oracle Simulator 26.0 trên Windows. Backend Linux đọc trực tiếp `samples/client.config.properties` của Simulator qua bind mount chỉ đọc. Trước khi cấp, bảng `cards` có 0 dòng.

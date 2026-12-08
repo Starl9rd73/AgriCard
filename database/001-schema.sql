@@ -15,3 +15,4 @@ CREATE INDEX IF NOT EXISTS log_area_time ON action_logs(area_id,created_at DESC)
 -- Additive migration: legacy cards remain v1 until explicitly reset/reissued.
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS crypto_version INTEGER NOT NULL DEFAULT 1;
 ALTER TABLE cards ADD COLUMN IF NOT EXISTS rsa_public_key TEXT;
+ALTER TABLE devices ADD COLUMN IF NOT EXISTS irrigation_ends_at TIMESTAMPTZ;

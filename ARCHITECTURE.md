@@ -25,6 +25,10 @@ Kiosk nhận token sau ba bước. Worker xác minh chữ ký RSA của thẻ b�
 - `sensors` → `sensor_readings`: số đo theo loại và thời điểm.
 - `action_logs`: actor, area, thiết bị, thao tác, chi tiết, kết quả và thời gian hoàn tất.
 
+Khi bơm ảo xác nhận lệnh tưới hẹn giờ hoặc bắt đầu một chu kỳ tự động, backend lưu thời điểm kết thúc vào `devices.irrigation_ends_at` trong cùng giao dịch với việc bật bơm. Lệnh `OFF` bị từ chối giữ nguyên hạn này. Mỗi 250 ms, backend kiểm tra các hạn đã đến, tắt bơm và ghi một sự kiện `IRRIGATION_END` hoặc `AUTO_END`, kể cả khi thiết bị đang được mô phỏng là offline. Backend cũng kiểm tra hạn ngay khi khởi động, nên chu kỳ hết hạn trong thời gian backend dừng sẽ được kết thúc khi backend chạy lại.
+
+Khi nâng cấp từ bản chưa lưu hạn tưới, nhật ký chỉ đủ để khôi phục hạn của chu kỳ tự động. Backend kết thúc ngay chu kỳ `IRRIGATE` cũ còn chạy vì nhật ký cũ thiếu thời lượng. Lệnh bật thủ công `ON` vẫn có hiệu lực cho đến khi có lệnh thay thế.
+
 Tối đa một yêu cầu đang mở và một thẻ ACTIVE/LOCKED/PIN_BLOCKED cho mỗi user. Cấp lại yêu cầu thu hồi thẻ trước. Hồ sơ được duyệt không bị biến thành “đã cấp” trước khi đọc lại xác minh thẻ.
 
 ## APDU Applet

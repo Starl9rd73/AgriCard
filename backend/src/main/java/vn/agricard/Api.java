@@ -250,6 +250,20 @@ public class Api implements ApplicationRunner {
     db.update(
         "UPDATE action_logs SET status='FAILED',detail=detail||' • Server khởi động"
             + " lại',completed_at=now() WHERE status='SENT'");
+    // Before deadlines were persisted, a successful IRRIGATE log no longer held its duration.
+    // End such an interrupted cycle on upgrade; a manual ON has no deadline.
+    db.update("""
+        UPDATE devices d SET irrigation_ends_at = (
+          SELECT CASE l.action
+            WHEN 'IRRIGATE' THEN statement_timestamp()
+            WHEN 'AUTO_START' THEN l.completed_at + d.duration * interval '1 second'
+          END
+          FROM action_logs l WHERE l.device_id=d.id AND l.status='SUCCESS'
+            AND l.action IN ('ON','OFF','IRRIGATE','AUTO','IRRIGATION_END','AUTO_START','AUTO_END')
+          ORDER BY l.completed_at DESC NULLS LAST, l.id DESC LIMIT 1
+        ) WHERE d.type='PUMP' AND d.state AND d.irrigation_ends_at IS NULL
+        """);
+    finishDueIrrigation();
   }
 
   void setupArea(long n, String name) {
@@ -999,59 +1013,7 @@ public class Api implements ApplicationRunner {
     executor.schedule(
         () -> {
           try {
-            if (!Boolean.TRUE.equals(
-                one("SELECT online FROM devices WHERE id=?", device).get("online"))) {
-              db.update(
-                  "UPDATE action_logs SET status='FAILED',detail='Mất kết nối trước khi thực"
-                      + " thi',completed_at=now() WHERE id=?",
-                  logId);
-              return;
-            }
-            if (db.queryForObject(
-                    "SELECT count(*) FROM action_logs WHERE device_id=? AND id>? AND status IN"
-                        + " ('SENT','SUCCESS')",
-                    Long.class,
-                    device,
-                    logId)
-                > 0) {
-              db.update(
-                  "UPDATE action_logs SET status='SUPERSEDED',detail='Được thay thế bởi lệnh"
-                      + " mới',completed_at=now() WHERE id=?",
-                  logId);
-              return;
-            }
-            if (action.equals("AUTO"))
-              db.update(
-                  "UPDATE devices SET auto_enabled=?,threshold=?,duration=?,state=false WHERE id=?",
-                  enabled,
-                  threshold,
-                  seconds,
-                  device);
-            else
-              db.update(
-                  "UPDATE devices SET state=?,auto_enabled=false WHERE id=?",
-                  !action.equals("OFF"),
-                  device);
-            db.update(
-                "UPDATE action_logs SET status='SUCCESS',detail='Thiết bị ảo xác"
-                    + " nhận',completed_at=now() WHERE id=?",
-                logId);
-            if (action.equals("IRRIGATE"))
-              executor.schedule(
-                  () -> {
-                    if (db.queryForObject(
-                            "SELECT count(*) FROM action_logs WHERE device_id=? AND id>? AND action"
-                                + " IN ('ON','OFF','IRRIGATE','AUTO')",
-                            Long.class,
-                            device,
-                            logId)
-                        == 0) {
-                      db.update("UPDATE devices SET state=false WHERE id=?", device);
-                      log(0, area, device, "IRRIGATION_END", "Hết thời gian tưới", "SUCCESS");
-                    }
-                  },
-                  seconds,
-                  TimeUnit.SECONDS);
+            tx.executeWithoutResult(t -> applyCommand(device, logId, action, seconds, threshold, enabled));
           } catch (Exception e) {
             db.update(
                 "UPDATE action_logs SET status='FAILED',completed_at=now() WHERE id=?", logId);
@@ -1060,6 +1022,53 @@ public class Api implements ApplicationRunner {
         1200,
         TimeUnit.MILLISECONDS);
     return Map.of("id", logId, "status", "SENT");
+  }
+
+  private void applyCommand(long device, long logId, String action, int seconds, double threshold,
+      boolean enabled) {
+    if (!db.queryForObject("SELECT online FROM devices WHERE id=? FOR UPDATE", Boolean.class, device)) {
+      db.update("UPDATE action_logs SET status='FAILED',detail='Mất kết nối trước khi thực thi',"
+          + "completed_at=now() WHERE id=?", logId);
+      return;
+    }
+    if (db.queryForObject("""
+        SELECT EXISTS(SELECT 1 FROM action_logs WHERE device_id=? AND id>?
+          AND action IN ('ON','OFF','IRRIGATE','AUTO') AND status IN ('SENT','SUCCESS'))
+        """, Boolean.class, device, logId)) {
+      db.update("UPDATE action_logs SET status='SUPERSEDED',detail='Được thay thế bởi lệnh mới',"
+          + "completed_at=now() WHERE id=?", logId);
+      return;
+    }
+    switch (action) {
+      case "AUTO" -> db.update("""
+          UPDATE devices SET auto_enabled=?,threshold=?,duration=?,state=false,irrigation_ends_at=NULL
+          WHERE id=?
+          """, enabled, threshold, seconds, device);
+      case "IRRIGATE" -> db.update("""
+          UPDATE devices SET state=true,auto_enabled=false,
+            irrigation_ends_at=statement_timestamp() + ? * interval '1 second' WHERE id=?
+          """, seconds, device);
+      default -> db.update("UPDATE devices SET state=?,auto_enabled=false,irrigation_ends_at=NULL WHERE id=?",
+          action.equals("ON"), device);
+    }
+    db.update("UPDATE action_logs SET status='SUCCESS',detail='Thiết bị ảo xác nhận',"
+        + "completed_at=statement_timestamp() WHERE id=?", logId);
+  }
+
+  @Scheduled(fixedDelay = 250)
+  public void finishDueIrrigation() {
+    db.update("""
+        WITH finished AS (
+          UPDATE devices SET state=false, irrigation_ends_at=NULL
+          WHERE irrigation_ends_at <= statement_timestamp()
+          RETURNING area_id, id, auto_enabled
+        )
+        INSERT INTO action_logs(area_id,device_id,action,detail,status,completed_at)
+        SELECT area_id, id,
+          CASE WHEN auto_enabled THEN 'AUTO_END' ELSE 'IRRIGATION_END' END,
+          CASE WHEN auto_enabled THEN 'Kết thúc chu kỳ tưới tự động' ELSE 'Hết thời gian tưới' END,
+          'SUCCESS', statement_timestamp() FROM finished
+        """);
   }
 
   @Scheduled(fixedDelay = 10000)
@@ -1087,28 +1096,20 @@ public class Api implements ApplicationRunner {
 
   @Scheduled(fixedDelay = 15000)
   public void autoWater() {
-    for (var d :
-        db.queryForList(
-            "SELECT d.*,r.value FROM devices d JOIN sensors s ON s.area_id=d.area_id AND"
-                + " s.type='SOIL' JOIN LATERAL(SELECT value FROM sensor_readings WHERE"
-                + " sensor_id=s.id ORDER BY measured_at DESC LIMIT 1)r ON true WHERE d.auto_enabled"
-                + " AND d.online AND d.type='PUMP' AND NOT d.state")) {
-      long device = num(d.get("id")), area = num(d.get("area_id"));
-      if (((Number) d.get("value")).doubleValue() < ((Number) d.get("threshold")).doubleValue()) {
-        db.update("UPDATE devices SET state=true WHERE id=?", device);
-        log(0, area, device, "AUTO_START", "Độ ẩm dưới ngưỡng", "SUCCESS");
-        executor.schedule(
-            () -> {
-              if (Boolean.TRUE.equals(
-                  one("SELECT auto_enabled FROM devices WHERE id=?", device).get("auto_enabled"))) {
-                db.update("UPDATE devices SET state=false WHERE id=?", device);
-                log(0, area, device, "AUTO_END", "Kết thúc chu kỳ tưới tự động", "SUCCESS");
-              }
-            },
-            num(d.get("duration")),
-            TimeUnit.SECONDS);
-      }
-    }
+    db.update("""
+        WITH started AS (
+          UPDATE devices d SET state=true,
+            irrigation_ends_at=statement_timestamp() + d.duration * interval '1 second'
+          FROM sensors s
+          WHERE s.area_id=d.area_id AND s.type='SOIL' AND d.type='PUMP'
+            AND d.auto_enabled AND d.online AND NOT d.state
+            AND (SELECT r.value FROM sensor_readings r WHERE r.sensor_id=s.id
+                 ORDER BY r.measured_at DESC LIMIT 1) < d.threshold
+          RETURNING d.area_id, d.id
+        )
+        INSERT INTO action_logs(area_id,device_id,action,detail,status,completed_at)
+        SELECT area_id,id,'AUTO_START','Độ ẩm dưới ngưỡng','SUCCESS',statement_timestamp() FROM started
+        """);
   }
 
   @GetMapping("/health")
