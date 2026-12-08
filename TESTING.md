@@ -1,5 +1,18 @@
 # Kết quả kiểm thử
 
+## Đổi PIN trong test web AES/RSA — 09/12/2026
+
+Từ `frontend`, chạy `node tests/card-crypto-pin-isolation.mjs` với `AGRI_BASE_URL` và `AGRI_TEST_DB_CONTAINER` của một stack thử đã cấp tám thẻ demo. Lệnh chạy hai ca liên tiếp, mỗi ca cấp một thẻ thử riêng. [Test hồi quy](frontend/tests/card-crypto-pin-isolation.mjs)
+
+| Ca | Kết quả |
+|---|---|
+| Chạy đầy đủ | Đạt 10/10 kiểm tra API/UI, gồm đăng nhập bằng PIN mới của thẻ thử và kiểm chứng AES/RSA trên Edge ở kích thước desktop và mobile. |
+| Ngắt ngay khi API xác nhận đổi PIN | Suite thoát với mã 1 trước khi đổi PIN trở lại. Tiến trình kiểm tra độc lập đăng nhập lại bằng PIN mới và xác nhận đúng serial thẻ thử. |
+
+Sau mỗi ca, `nv01` đăng nhập kiosk bằng PIN bàn giao và truy cập được khu vực đã cấp. Cả tám thẻ v2 vẫn `ACTIVE`, hồ sơ vẫn `ISSUED`. Checksum toàn bộ các dòng thẻ và hồ sơ của `nv01`…`nv08` khớp trước và sau mỗi ca.
+
+Trên bộ demo đang dùng ở cổng 8180, đã đối chiếu lại tám hồ sơ cùng ảnh JPEG qua APDU và kiểm tra checksum DB trước/sau. `nv01` đăng nhập bằng PIN bàn giao và xem được đúng hai khu vực.
+
 ## Nhận diện backend Windows trên cổng 8180 — 09/12/2026
 
 Chạy hai ca từ thư mục gốc trên Windows. [Test hồi quy](tests/windows_start.py)
