@@ -1,4 +1,10 @@
-# Kết quả kiểm thử — 05/12/2026
+# Kết quả kiểm thử
+
+## Main AES/RSA — 08/12/2026
+
+Kết quả mới và giới hạn tại **[docs/CARD-CRYPTO-REPORT.md](docs/CARD-CRYPTO-REPORT.md)**. Đã kiểm tra 10 unit, 49 APDU, 10 crypto API/UI, 23 hồi quy và quy trình UI đầy đủ. 8 ảnh demo đã đọc lại từ applet AES/RSA. Các mục bên dưới là lịch sử kiểm thử trước tích hợp; không dùng số cũ để thay thế bằng chứng mới.
+
+## Lịch sử — 05/12/2026
 
 Bản chạy chính: `D:\AgriCard`. Kết quả bên dưới đã được thực thi; dữ liệu demo và tài khoản qa_/ui_ do kiểm thử tạo vẫn được giữ lại.
 

@@ -11,14 +11,24 @@ public class CardGateway {
 
   public synchronized String[] call(
       String operation, String aid, String pin, String extra, String photo) {
+    return call(operation, aid, pin, extra, photo, "");
+  }
+
+  public synchronized String[] call(
+      String operation, String aid, String pin, String extra, String photo, String publicKey) {
     try {
       String sim = tools + "/tools/oracle-javacard-26.0";
       Process p =
           new ProcessBuilder(
-                  System.getenv("JAVA_HOME") + "/bin/" +
-                      (System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java"),
+                  System.getenv("JAVA_HOME")
+                      + "/bin/"
+                      + (System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java"),
                   "--module-path",
-                  sim + "/client/AMService" + java.io.File.pathSeparator + sim + "/client/COMService",
+                  sim
+                      + "/client/AMService"
+                      + java.io.File.pathSeparator
+                      + sim
+                      + "/client/COMService",
                   "--add-modules",
                   "ALL-MODULE-PATH",
                   "-cp",
@@ -39,19 +49,20 @@ public class CardGateway {
               + extra
               + ";"
               + photo
+              + ";"
+              + publicKey
               + "\n";
       p.getOutputStream().write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
       p.getOutputStream().close();
       var output =
-          CompletableFuture.supplyAsync(
-              () -> {
-                try {
-                  return new String(
-                      p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                } catch (Exception e) {
-                  throw new RuntimeException(e);
-                }
-              });
+          CompletableFuture.supplyAsync(() -> {
+            try {
+              return new String(
+                  p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+            } catch (Exception e) {
+              throw new RuntimeException(e);
+            }
+          });
       if (!p.waitFor(45, TimeUnit.SECONDS)) {
         p.destroyForcibly();
         throw new Api.Fault(503, "Thẻ ảo phản hồi quá thời gian. Vui lòng thử lại.");
@@ -63,6 +74,9 @@ public class CardGateway {
               .reduce((a, b) -> b)
               .orElse("ERROR");
       String[] v = result.split("\\|", -1);
+      if (v.length > 1 && v[0].equals("ERROR") && v[1].equals("GeneralSecurityException"))
+        throw new Api.Fault(
+            401, "Không xác thực được RSA của thẻ. Kiểm tra khóa công khai đã đăng ký.");
       if (v[0].equals("SW")) {
         int sw = Integer.parseInt(v[1], 16);
         if (sw == 0x6983 || sw == 0x63c0)

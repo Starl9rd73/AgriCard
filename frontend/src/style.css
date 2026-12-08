@@ -2515,6 +2515,50 @@ td small {
   background: #fcebea;
   color: #b14742;
 }
+.crypto-evidence .profile-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  max-height: 140px;
+  overflow: auto;
+}
+.crypto-evidence > div {
+  margin: 16px 0;
+}
+.crypto-profile {
+  display: flex;
+  gap: 20px;
+  align-items: center;
+}
+.crypto-profile .read-photo {
+  width: 90px;
+  height: 112px;
+  object-fit: cover;
+}
+.crypto-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.crypto-field {
+  border: 1px solid #d5e5d9;
+  border-radius: 12px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: #f3f8f1;
+}
+.crypto-field code {
+  overflow-wrap: anywhere;
+  color: #1d653e;
+}
+.crypto-field small {
+  color: #647568;
+}
+.issued-footer > div {
+  flex-wrap: wrap;
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     animation-duration: 0.01ms !important;

@@ -1,5 +1,33 @@
 # AgriCard — Nông trại An Nhiên
 
+## Môn Thẻ thông minh — AES và RSA (nhánh `main`)
+
+**Đã bổ sung mã hóa hồ sơ/ảnh ngay trong applet bằng AES-256-GCM và xác thực thẻ bằng RSA-2048 + SHA-256.** Nhánh `security-branch` thuộc môn Bảo mật, được giữ riêng. Bản main này vẫn dùng thiết bị ảo và Oracle Simulator; không yêu cầu thẻ vật lý/NFC.
+
+![Luồng cấp thẻ và xác thực RSA](docs/images/card-crypto-flow.svg)
+
+### Từng trường trên thẻ được lưu thế nào?
+
+![Các trường hồ sơ, ảnh và bản ghi AES-GCM trong applet](docs/images/card-fields-aes.svg)
+
+Hồ sơ gồm `mã thẻ | mã nhân viên | họ tên không dấu | ngày sinh | CCCD`, mã hóa theo đoạn 200 byte; ảnh JPEG nằm trong mảng mã hóa riêng. Không mã hóa từng trường bằng một khóa riêng. Mỗi applet tự sinh khóa AES và cặp RSA; backend chỉ đăng ký **khóa công khai RSA**, không nhận khóa AES hay khóa riêng RSA. PIN được quản lý riêng bằng `OwnerPIN`, khóa sau 3 lần sai.
+
+Ảnh dưới là **dữ liệu thật đọc từ thẻ ảo**: mỗi trường hiển thị giá trị sau giải mã, vị trí byte và đoạn ciphertext tương ứng trong bản ghi đang lưu.
+
+![Từng trường và ciphertext đọc trực tiếp từ applet](docs/images/card-fields-live.png)
+
+### Xem bằng chứng thực tế
+
+Admin → **Thẻ đã cấp → Kiểm tra AES / RSA**. Cửa sổ đọc dữ liệu trực tiếp qua APDU, hiển thị từng trường sau giải mã cùng đoạn ciphertext tương ứng, bản ghi mã hóa đầu tiên của hồ sơ/ảnh, thử thách mới, chữ ký RSA và khóa công khai đã đăng ký. **Đọc thẻ** vẫn trả hồ sơ/ảnh đầy đủ sau xác thực RSA và PIN.
+
+![Màn hình kiểm chứng AES/RSA chạy thật](docs/images/card-crypto-admin.png)
+
+Trên máy phát triển hiện tại: **http://localhost:8181/admin**, admin `admin / AgriAdmin@2026`; 8 nhân viên demo `nv01`…`nv08 / NhanVien@2026`, PIN `123456`. Máy khác dùng `WEB_PORT` trong `.env` (mặc định 8180).
+
+**Bàn giao triển khai và giải thích code:** [Handofff.md](Handofff.md) → [Handoff AES/RSA chi tiết](docs/CARD-CRYPTO-HANDOFF.md). **Kịch bản báo cáo và kiểm thử:** [docs/CARD-CRYPTO-REPORT.md](docs/CARD-CRYPTO-REPORT.md).
+
+Thẻ cũ phải được cấp lại; không tự nâng cấp dữ liệu hay tin khóa do thẻ lạ tự đưa lên lúc đăng nhập. DB tài khoản/hồ sơ quản trị vẫn lưu bản gốc để vận hành. AES ở đây bảo vệ **dữ liệu lưu trong applet**, chưa mã hóa toàn bộ đường truyền APDU. Khóa SCP03 demo chỉ dành cho Simulator.
+
 Hệ thống hoàn toàn ảo: **một farm, nhiều area, một kiosk ở cổng**, thẻ Java Card thực thi trong Oracle Simulator. Bản mới độc lập tại `D:\AgriCard`; repo `D:\agri-bot-mobileApp` không bị sửa.
 
 ## Giao diện thực tế

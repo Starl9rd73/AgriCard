@@ -1,0 +1,145 @@
+# Bàn giao AES/RSA — môn Thẻ thông minh, nhánh main
+
+## 1. Mục tiêu và phạm vi
+
+Yêu cầu lần 2 ngày 14/12/2026: lưu thông tin mã hóa AES trên thẻ; xác thực thẻ bằng RSA. Triển khai trên `main`, độc lập với môn Bảo mật ở `security-branch`. Admin/kiosk React, backend Spring Boot, PostgreSQL, app nhân viên Kotlin native, thẻ là Oracle Java Card Simulator 26.0 / Java Card 3.2. Thiết bị farm vẫn giả lập trong backend main. Không có NFC radio hay ESP32 trong phạm vi này.
+
+## 2. AI/người tiếp quản cần đọc gì?
+
+| Tệp | Nội dung cần tìm |
+|---|---|
+| `card/src/vn/agricard/card/EmployeeApplet.java` | constructor tạo AES/RSA; `write` mã hóa; `read` xác minh tag và giải mã; `process` xử lý APDU |
+| `card/applet.conf` | package/class AID mới, target 3.2 |
+| `bridge/CardWorker.java` | SCP03 LOAD/INSTALL; đọc khóa công khai; RSA challenge-response trước PIN; chia đoạn APDU |
+| `backend/.../CardGateway.java` | gọi worker qua stdin, khóa truy cập tuần tự, chuyển lỗi ra HTTP |
+| `backend/.../CardRsa.java` | challenge mới 32 byte, xác minh RSA ở backend cho màn hình bằng chứng |
+| `backend/.../Api.java` | cấp thẻ, lưu public key, read, crypto diagnostic, kiosk, đổi PIN |
+| `frontend/src/Admin.jsx` | nút kiểm chứng, bản ghi thật, ánh xạ byte từng trường |
+| `database/003-card-crypto.sql` | SQL nâng cấp có thể chạy lặp lại |
+| `tests/card_crypto_apdu.py`, `bridge/CardCryptoProbe.java` | kiểm thử Oracle thật trên 2 Simulator tạm |
+| `frontend/tests/card-crypto.mjs` | API, sai khóa công khai, PIN3, kiểm tra UI và ảnh chụp |
+
+Không dùng jCardSim để tuyên bố thay cho kiểm thử Oracle. Không thêm bypass khi RSA/Simulator lỗi. Không thêm APDU xuất khóa. Không ghi PIN vào log/command line. Khi sửa CAP, applet đã LOAD trong EEPROM không tự cập nhật theo file CAP trên đĩa: cần cấp lại trên EEPROM mới hoặc quản lý vòng đời package đúng cách.
+
+## 3. Dữ liệu và khóa
+
+- Một applet instance tương ứng một thẻ nhân viên trong mô hình này. Nhiều instance chạy chung một Simulator; đây không phải nhiều chip vật lý riêng biệt.
+- Package AID `F04147524903`, class AID `F0414752490301`. Instance AID được tạo riêng khi cấp, lưu tại `cards.aid`. Package cũ main là `...01`; security là `...02`.
+- Mỗi instance tự sinh AES **256 bit** và RSA **2048 bit** trong constructor. Private key RSA và AESKey là đối tượng khóa persistent, không cung cấp lệnh xuất. Public key lưu DB dạng Base64 của X.509 SubjectPublicKeyInfo, không phải chứng thư CA.
+- `cards.crypto_version=2`, `cards.rsa_public_key` chỉ được cập nhật cùng ACTIVE sau khi ghi/đọc đối chiếu thành công. Schema cũ nâng cấp có default version=1 để tránh coi thẻ cũ là thẻ mới. Backend từ chối v1/null key, không tự đọc public key của thẻ lúc login rồi tin nó.
+- Hồ sơ ASCII: `serial|userId|fullNameWithoutAccents|dob|cccd`. Họ tên Việt được chuẩn hóa ở backend. Thẻ không dùng String UTF-8 tùy ý.
+- `info`: tối đa 512 byte plaintext, vùng persistent 3 × 228 = 684 byte. `image`: JPEG tối đa 12.288 byte; cấp phát theo dung lượng JPEG thực tế, tối đa 62 × 228 = 14.136 byte. Không giữ sẵn 14 KB cho mỗi nhân viên khi ảnh chỉ 6–7 KB. Chỉ các đoạn đã ghi theo `infoLen/imageLen` được đọc. Thẻ mô phỏng vẫn có giới hạn tổng bộ nhớ, không được hứa số nhân viên vô hạn.
+- Mỗi đoạn: 200 byte plaintext (phần cuối đệm 0), AES-GCM ciphertext 200 byte, nonce CSPRNG 12 byte mới mỗi lần ghi, tag 16 byte. AAD 5 byte: loại 0x30/0x31 + offset 2 byte big-endian + độ dài thật 2 byte. Tag gắn dữ liệu với đúng loại/vị trí/độ dài.
+- GCM không cần PKCS padding. Đệm 0 phục vụ kích thước record cố định, độ dài gốc được giữ riêng. Dữ liệu giải mã chỉ được trả sau khi tag hợp lệ. Mỗi record commit transaction; toàn bộ ảnh nhiều record không phải một transaction duy nhất. Ghi/cấp lỗi không chuyển ACTIVE; retry dùng instance AID mới.
+- Scratch buffers dùng RAM transient và bộ xử lý GCM/RSA/random được chia sẻ trong cùng package context để không hết tài nguyên khi cài nhiều nhân viên. Mỗi thao tác init lại đúng khóa của instance. Khóa, PIN, ciphertext, độ dài vẫn riêng từng instance. Chỉ basic channel, request nối tiếp qua synchronized gateway; chưa hỗ trợ APDU xen kẽ đa logical channel.
+- PIN quản lý bằng OwnerPIN(3,8); không nằm trong chuỗi hồ sơ. Backend giữ bản PIN mã hóa bằng Vault để admin có thể đọc thẻ mà không biết PIN. Đổi PIN cập nhật thẻ trước rồi DB. Không tuyên bố DB/host bị chiếm vẫn an toàn tuyệt đối.
+
+## 4. Luồng nghiệp vụ
+
+**Cấp:** NV đăng nhập, gửi hồ sơ/ảnh/PIN → admin duyệt và chọn bộ quyền → backend tạo serial/AID → worker dùng SCP03 cài applet → constructor sinh khóa → khởi tạo/VERIFY PIN → ghi từng đoạn (applet AES mã hóa) → đọc giải mã toàn bộ, so byte → đọc public key và tự kiểm tra thử thách RSA → DB ghi public key/version và ACTIVE.
+
+Đăng ký public key ban đầu dựa trên phiên cấp thẻ được tin cậy và SCP03; không có PKI/chứng chỉ nhà sản xuất. Khóa GP demo công khai trong cấu hình chỉ dùng môi trường học tập.
+
+**Kiosk:** DB kiểm tra thẻ/user ACTIVE → SELECT đúng instance → kiểm tra protocol v2 → worker tạo challenge mới 32 byte bằng SecureRandom → applet SHA256withRSA ký bằng private key → worker xác minh bằng public key đã đăng ký từ DB → VERIFY PIN → applet kiểm tra tag/giải mã hồ sơ → backend đối chiếu hồ sơ với DB → tạo phiên → tra quyền area. Lệnh điều khiển vẫn kiểm tra quyền ở backend.
+
+**Đọc:** admin → Đọc thẻ → cùng bước RSA rồi PIN → đọc/giải mã đầy đủ info và JPEG qua APDU. Danh sách ảnh trong DB không phải bằng chứng đọc thẻ.
+
+**Kiểm chứng:** admin → Kiểm tra AES / RSA → backend tự tạo challenge mới và xác minh chữ ký → INSPECT lại qua RSA + PIN → trả plaintext đọc đầy đủ, record mã hóa đầu tiên của mỗi mảng, challenge/signature/public key. Có hai lần thử thách trong luồng diagnostic: challenge backend để trình bày; challenge nội bộ worker để bảo vệ thao tác INSPECT. Chỉ public transcript được hiển thị, không có khóa bí mật/PIN.
+
+Không có endpoint nhận chữ ký cũ từ client để cấp phiên. Mỗi yêu cầu đồng bộ giữ challenge riêng; phản hồi của challenge A không xác minh được challenge B. RSA không thay thế PIN hay phân quyền.
+
+## 5. APDU protocol v2
+
+CLA `80`. P1/P2 = offset big-endian cho lệnh dữ liệu. Các lệnh không có offset phải P1=P2=00. Le đọc dùng 00 (256 byte).
+
+| INS | Chức năng | Điều kiện |
+|---|---|---|
+| 10 | Khởi tạo PIN | Chỉ một lần |
+| 20 | VERIFY PIN | Sai lần 1/2/3 → 63C2/63C1/63C0; đã khóa → 6983 |
+| 21 | Đổi PIN: oldLen + old + new | Kiểm tra PIN cũ, giữ cơ chế 3 lần |
+| 30 / 31 | Ghi plaintext hồ sơ / JPEG để applet mã hóa | PIN; đoạn ≤200, offset bội 200, ghi từ 0 rồi nối tiếp |
+| 32 | Chuẩn bị ghi ảnh, data = tổng độ dài JPEG 2 byte big-endian | PIN; 1…12288 byte; cấp phát theo dung lượng thật, đặt imageLen=0 trước khi ghi |
+| 40 / 41 | Đọc plaintext đã giải mã | PIN; offset bội 200, kiểm tra GCM tag trước khi trả |
+| 42 / 43 | Đọc record mã hóa đầu/tiếp theo | PIN; phục vụ demo, chỉ đọc, không xuất khóa |
+| 50 | STATUS 8 byte | ready, tries, validated, infoLen(2), imageLen(2), version=2 |
+| 60 | Public modulus 256 byte | Đọc offset 0 (220 byte), 220 (36 byte) |
+| 61 | Public exponent | Công khai |
+| 62 | Ký challenge đúng 32 byte, trả chữ ký 256 byte | PIN đã được khởi tạo; được gọi trước VERIFY PIN |
+
+Sai CLA → 6E00; INS không có → 6D00; thiếu xác minh PIN/tag sai → 6982. `0x7E/0x7F` **không có trong CAP production**; chỉ được chèn vào một bản CAP test tạm để phá ciphertext/tag/đổi vị trí record khi chạy bài kiểm tra.
+
+## 6. Máy bạn: clone mới và triển khai
+
+Yêu cầu Windows x64, Docker Desktop Linux containers; Oracle Tools + Simulator 26.0 (đã chấp nhận giấy phép), JDK phù hợp theo cấu trúc Handofff.md. Không đưa bộ Oracle vào Git.
+
+```powershell
+git clone --branch main https://github.com/phamcongthai/AgriCard.git D:\AgriCard
+cd D:\AgriCard
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Setup.ps1 -Port 8180
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -SmartCardHome D:\SmartCard
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Seed-Demo.ps1 -BaseUrl http://localhost:8180
+```
+
+Clone mới tự tạo DB + schema mới và 8 nhân viên/ảnh demo; simulator tự sinh khóa khi cấp. Mở `http://localhost:8180/admin`. Không chạy Reset-Legacy trên clone mới vì không có thẻ cũ. Docker-Setup cài DB/BE/FE; Docker-Card build/verify CAP, khởi động jcsw 19085, gắn client JAR/CAP vào backend. CardWorker được biên dịch trong container. Chờ lệnh xác nhận backend/frontend healthy trước khi Seed.
+
+Ứng dụng nhân viên Kotlin giữ API cũ, không cần thêm UI RSA vào app. Build bằng Android Studio hoặc `android/gradlew.bat :app:assembleDebug`; chạy `scripts/Android.ps1 -Port 8180` để cài lên emulator và adb reverse. App chọn server `http://127.0.0.1:8180`. Điện thoại thật dùng IP LAN máy chủ thay localhost; đây chưa phải kiểm thử NFC.
+
+## 7. Máy đã có bản cũ: pull và cấp lại
+
+Kiểm tra `git status` trước; không ghi đè thay đổi của người dùng. Sau khi commit/stash có chủ đích:
+
+```powershell
+cd D:\AgriCard
+git switch main
+git pull --ff-only origin main
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Reset-Legacy-Cards.ps1 -ConfirmReset
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -SmartCardHome D:\SmartCard
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Seed-Demo.ps1 -BaseUrl http://localhost:8180
+```
+
+Đổi URL theo WEB_PORT thực tế. Reset chỉ chạy trên Docker project `agricard`, kiểm tra label để tránh đụng security. Nó dừng BE/FE main và Simulator main do script sở hữu, pg_dump DB, xóa rows thẻ v1, chuyển yêu cầu tương ứng REVOKED, giữ user/quyền/log. Nếu chưa có thẻ v2, chuyển EEPROM cũ vào backup để khởi động thẻ trắng. Nếu DB có v2, giữ EEPROM hỗn hợp để không làm mất v2; các applet cũ còn trong ảnh EEPROM nhưng không còn được hệ thống chấp nhận. **`-AllCards` xóa cả v2 và tạo lại EEPROM; chỉ dùng khi chủ hệ thống chủ động muốn reset toàn bộ thẻ.** Không có reset mặc định lúc startup.
+
+Backup: `data/card-crypto-backup/<timestamp>/database.dump` + `legacy-cards.eeprom`, bị Git ignore. Đây là backup để khôi phục có chủ đích; không tự restore lên DB đang hoạt động. Giữ đồng bộ DB + master key trong .env + EEPROM. Không `docker compose down -v` để chữa lỗi.
+
+Bản Windows không Docker vẫn có schema nâng cấp khi BE khởi động, nhưng script reset trên **chỉ dành cho Docker**. Nếu dùng DB Windows phải backup DB đó bằng pg_dump, áp dụng SQL 003 và thu hồi/cấp lại đúng môi trường; không dùng lẫn EEPROM Docker/Windows. Build lại bằng Build.cmd trước khi Start.cmd, không dùng JAR cũ.
+
+## 8. Khởi động/dừng sau lần đầu
+
+```powershell
+# Nếu simulator chưa chạy: build/khởi động và up cả stack
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -SmartCardHome D:\SmartCard
+# Nếu simulator đang chạy: chỉ bật/rebuild stack
+docker compose -f compose.yaml -f compose.card.yaml up -d --build --wait
+# Dừng, giữ dữ liệu
+docker compose -f compose.yaml -f compose.card.yaml stop
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Docker-Card.ps1 -Stop
+```
+
+Không dừng process lạ đang chiếm port. Simulator phải lưu/đọc cùng `data/docker-card/cards.eeprom`. Trên máy phát triển hiện tại WEB_PORT=8181; nhánh security là project riêng và port8443, không cần dừng nó.
+
+## 9. Chạy kiểm thử
+
+```powershell
+$env:JAVA_HOME='D:\SmartCard\tools\jdk-25.0.5+8'
+& 'D:\SmartCard\tools\apache-maven-3.9.16\bin\mvn.cmd' -f .\backend\pom.xml clean test
+python .\tests\card_crypto_apdu.py
+cd .\frontend
+npm ci
+$env:AGRI_BASE_URL='http://127.0.0.1:8180'
+node .\tests\card-crypto.mjs
+node .\tests\scenario.mjs
+node .\tests\workflow.mjs
+node .\tests\vietnamese.mjs
+```
+
+APDU test chỉ dùng Python stdlib, Java/Oracle đang cài, PowerShell; chạy 2 Simulator tạm 19086/19087, tự dọn thư mục tạm/process. Test thứ hai tạo bản CAP tạm chèn hook phá dữ liệu; CAP main không bị sửa. Web crypto test tạo một user/thẻ test riêng, đổi khóa DB **chỉ của thẻ test này**, khôi phục bằng finally, rồi cố ý khóa PIN. Vì vậy cần Docker main local và quyền `docker exec`; không chạy vào production. Các test scenario/workflow cũng tạo dữ liệu demo và đổi cấu hình mô phỏng. Xem kết quả/tên fixtures trong báo cáo, không tự xóa tài khoản thật để dọn test.
+
+Kiểm thử Android thật trên emulator (không giả lập kết quả): đặt `ANDROID_HOME` tới Android SDK, `JAVA_HOME` tới JDK; build `:app:assembleDebug :app:assembleDebugAndroidTest`. Với emulator đã boot ổn định, dùng adb install cả APK app/test, `adb reverse tcp:8181 tcp:8181`, rồi `adb shell am instrument -w -r -e class vn.agricard.mobile.NativeFlowTest vn.agricard.mobile.test/androidx.test.runner.AndroidJUnitRunner`. Bài test hiện dùng URL 127.0.0.1:8181; nếu máy bạn chạy 8180 thì sửa URL test hoặc đổi reverse `tcp:8181 tcp:8180`. Không dùng `pm clear` vào app đang chứa dữ liệu người dùng; lần kiểm thử này dùng emulator read-only tạm. Kết quả phải có `OK (1 test)`, không chỉ dựa vào exit code adb (adb có thể trả 0 dù test fail).
+
+## 10. Giới hạn cần trình bày đúng
+
+- AES là bảo vệ dữ liệu nghỉ trong applet, không mã hóa DB bản gốc hay đường truyền lệnh dữ liệu APDU sau cấp. RSA ký thử thách, không mã hóa hồ sơ.
+- Không có chứng thư CA hay xác thực nhà sản xuất chip. Public key chỉ tin ở bước cấp được quản lý bằng SCP03; không enroll lại tùy tiện khi login thất bại.
+- Simulator EEPROM và host không có độ chống can thiệp/sao chép vật lý như chip thật; ai có toàn bộ EEPROM/host secrets có thể phá mô hình tin cậy. Không quảng cáo chống sao chép tuyệt đối.
+- Chưa thử phần cứng, NFC, multi-channel concurrency, mất điện thật. Test restart là khởi động lại Simulator có EEPROM.
+- Đổi thuật toán/storage format phải tăng protocol/package phù hợp và cấp lại; không sửa CAP rồi cho rằng thẻ cũ đã được nâng cấp.

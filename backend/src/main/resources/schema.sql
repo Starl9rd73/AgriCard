@@ -12,3 +12,6 @@ CREATE TABLE IF NOT EXISTS sensor_readings(id BIGSERIAL PRIMARY KEY,sensor_id BI
 CREATE INDEX IF NOT EXISTS reading_sensor_time ON sensor_readings(sensor_id,measured_at DESC);
 CREATE TABLE IF NOT EXISTS action_logs(id BIGSERIAL PRIMARY KEY,user_id BIGINT REFERENCES app_users,area_id BIGINT REFERENCES areas,device_id BIGINT REFERENCES devices,action TEXT NOT NULL,detail TEXT NOT NULL DEFAULT '',status TEXT NOT NULL,created_at TIMESTAMPTZ NOT NULL DEFAULT now(),completed_at TIMESTAMPTZ);
 CREATE INDEX IF NOT EXISTS log_area_time ON action_logs(area_id,created_at DESC);
+-- Additive migration: legacy cards remain v1 until explicitly reset/reissued.
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS crypto_version INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE cards ADD COLUMN IF NOT EXISTS rsa_public_key TEXT;

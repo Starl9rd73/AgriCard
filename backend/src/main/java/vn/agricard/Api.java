@@ -651,7 +651,7 @@ public class Api implements ApplicationRunner {
       String image =
           HexFormat.of()
               .formatHex(Base64.getDecoder().decode(photo.substring(photo.indexOf(',') + 1)));
-      gateway.call(
+      String[] provisioned = gateway.call(
           "PROVISION",
           aid,
           vault.decrypt(req.get("pin_cipher").toString()),
@@ -659,7 +659,7 @@ public class Api implements ApplicationRunner {
           image);
       tx.executeWithoutResult(
           t -> {
-            db.update("UPDATE cards SET status='ACTIVE' WHERE id=?", card);
+            db.update("UPDATE cards SET status='ACTIVE',crypto_version=2,rsa_public_key=? WHERE id=?", provisioned[3], card);
             db.update(
                 "UPDATE card_requests SET status='ISSUED',note='',updated_at=now() WHERE id=?",
                 rid);
@@ -683,7 +683,7 @@ public class Api implements ApplicationRunner {
     session(r, "ADMIN");
     return db.queryForList(
         "SELECT"
-            + " c.id,c.user_id,c.serial,c.aid,c.status,c.photo,c.profile_ascii,c.issued_at,u.full_name"
+            + " c.id,c.user_id,c.serial,c.aid,c.status,c.photo,c.profile_ascii,c.issued_at,c.crypto_version,u.full_name"
             + " FROM cards c JOIN app_users u ON u.id=c.user_id ORDER BY c.id DESC");
   }
 
@@ -712,8 +712,7 @@ public class Api implements ApplicationRunner {
     var c = one("SELECT * FROM cards WHERE id=?", cid);
     need(c.get("status").equals("ACTIVE"), "Chỉ đọc thẻ đang hoạt động.");
     String[] result =
-        gateway.call(
-            "READ", c.get("aid").toString(), vault.decrypt(c.get("pin_cipher").toString()), "", "");
+        cardCall(c, "READ", vault.decrypt(c.get("pin_cipher").toString()), "", "");
     return Map.of(
         "profile",
         new String(HexFormat.of().parseHex(result[1]), StandardCharsets.US_ASCII),
@@ -722,6 +721,58 @@ public class Api implements ApplicationRunner {
             + Base64.getEncoder().encodeToString(HexFormat.of().parseHex(result[2])),
         "source",
         "Oracle Java Card Simulator · APDU");
+  }
+
+  private String[] cardCall(
+      Map<String, Object> c, String operation, String pin, String extra, String photo) {
+    requireCrypto(c);
+    return gateway.call(
+        operation, c.get("aid").toString(), pin, extra, photo, c.get("rsa_public_key").toString());
+  }
+
+  private void requireCrypto(Map<String, Object> c) {
+    need(
+        Objects.equals(c.get("crypto_version"), 2) && c.get("rsa_public_key") != null,
+        "Thẻ cũ chưa có AES/RSA. Thu hồi và cấp lại thẻ.");
+  }
+
+  @PostMapping("/admin/cards/{cid}/crypto")
+  Object inspectCrypto(HttpServletRequest r, @PathVariable long cid) {
+    Session z = session(r, "ADMIN");
+    var c = one("SELECT * FROM cards WHERE id=?", cid);
+    need(c.get("status").equals("ACTIVE"), "Chỉ kiểm tra thẻ đang hoạt động.");
+    requireCrypto(c);
+    byte[] challenge = CardRsa.challenge();
+    String[] proof =
+        gateway.call("PROVE", c.get("aid").toString(), "", HexFormat.of().formatHex(challenge), "");
+    byte[] signature = HexFormat.of().parseHex(proof[1]);
+    boolean verified = CardRsa.verify(c.get("rsa_public_key").toString(), challenge, signature);
+    log(
+        z.user,
+        null,
+        null,
+        "CARD_RSA_VERIFY",
+        c.get("serial").toString(),
+        verified ? "SUCCESS" : "REJECTED");
+    if (!verified) throw new Fault(401, "RSA: thẻ không khớp khóa công khai đã đăng ký.");
+    String[] data = cardCall(c, "INSPECT", vault.decrypt(c.get("pin_cipher").toString()), "", "");
+    return Map.ofEntries(
+        Map.entry("aid", c.get("aid")),
+        Map.entry("serial", c.get("serial")),
+        Map.entry("rsaVerified", true),
+        Map.entry("challenge", HexFormat.of().formatHex(challenge)),
+        Map.entry("signature", proof[1]),
+        Map.entry("publicKey", c.get("rsa_public_key")),
+        Map.entry("algorithm", "AES-256-GCM / RSA-2048 SHA-256 PKCS#1 v1.5"),
+        Map.entry(
+            "profile", new String(HexFormat.of().parseHex(data[1]), StandardCharsets.US_ASCII)),
+        Map.entry(
+            "photo",
+            "data:image/jpeg;base64,"
+                + Base64.getEncoder().encodeToString(HexFormat.of().parseHex(data[2]))),
+        Map.entry("profileRecord", data[3]),
+        Map.entry("photoRecord", data[4]),
+        Map.entry("source", "Oracle Java Card Simulator / APDU"));
   }
 
   @GetMapping("/kiosk/cards")
@@ -745,7 +796,7 @@ public class Api implements ApplicationRunner {
         "Thẻ hoặc tài khoản không hoạt động.");
     String[] result;
     try {
-      result = gateway.call("VERIFY", c.get("aid").toString(), pin, "", "");
+      result = cardCall(c, "VERIFY", pin, "", "");
     } catch (Fault e) {
       log(
           num(c.get("user_id")),
@@ -795,11 +846,10 @@ public class Api implements ApplicationRunner {
     Session z = session(r, "KIOSK");
     String old = pin(b, "oldPin"), fresh = pin(b, "newPin");
     need(!old.equals(fresh), "PIN mới phải khác PIN hiện tại.");
-    var c = one("SELECT aid FROM cards WHERE id=?", z.card);
+    var c = one("SELECT * FROM cards WHERE id=?", z.card);
     try {
-      gateway.call(
-          "CHANGE",
-          c.get("aid").toString(),
+      cardCall(
+          c, "CHANGE",
           old,
           HexFormat.of().formatHex(fresh.getBytes(StandardCharsets.US_ASCII)),
           "");

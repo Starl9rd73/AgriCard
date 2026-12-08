@@ -33,6 +33,7 @@ export const actionLabels = {
   CARD_ISSUE: "Cấp thẻ",
   CARD_LOGIN: "Xác thực thẻ",
   CARD_AUTH_FAILED: "Xác thực thất bại",
+  CARD_RSA_VERIFY: "Kiểm tra chữ ký RSA",
   CARD_REVOKED: "Thu hồi thẻ",
   CARD_LOCKED: "Khóa thẻ",
   CARD_ACTIVE: "Mở khóa thẻ",

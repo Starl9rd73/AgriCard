@@ -38,6 +38,14 @@ class NativeFlowTest {
     }
     private fun field(label: String, value: String) { scroll(label,true); val input=device.findObject(By.desc(label)) ?: error("Missing field $label"); input.click();input.text=value }
     private fun button(label: String) { if (!device.hasObject(By.text(label))) scroll(label); text(label).click() }
+    private fun openAccount() {
+        // Login can show the overview before its final refresh clears busy. Await navigation.
+        repeat(10) {
+            text("Tài khoản").click()
+            if (device.wait(Until.hasObject(By.text("Tài khoản của tôi")), 1500)) return
+        }
+        error("Account navigation did not finish")
+    }
     private fun screenshot(name: String) { device.takeScreenshot(File(context.getExternalFilesDir(null),"$name.png")) }
     private fun hideKeyboard() {
         inst.runOnMainSync {
@@ -103,11 +111,13 @@ class NativeFlowTest {
         val read=api.call("/admin/cards/${issued.getLong("id")}/read",JSONObject())
         assertTrue(read.getString("photo").startsWith("data:image/jpeg;base64,"));assertTrue(read.getString("profile").contains("Tran Minh Kotlin"))
         assertEquals(request.getString("photo"),read.getString("photo"))
-        text("Tài khoản").click();field("Mật khẩu hiện tại","wrong-current");field("Mật khẩu mới","KotlinNew@2026");field("Nhập lại mật khẩu mới","KotlinNew@2026");hideKeyboard();button("Lưu mật khẩu")
+        val crypto=api.call("/admin/cards/${issued.getLong("id")}/crypto",JSONObject())
+        assertTrue(crypto.getBoolean("rsaVerified"));assertEquals(read.getString("profile"),crypto.getString("profile"))
+        openAccount();field("Mật khẩu hiện tại","wrong-current");field("Mật khẩu mới","KotlinNew@2026");field("Nhập lại mật khẩu mới","KotlinNew@2026");hideKeyboard();button("Lưu mật khẩu")
         assertTrue(visible("Mật khẩu hiện tại không đúng."))
         field("Mật khẩu hiện tại",password);hideKeyboard();button("Lưu mật khẩu");assertTrue(visible("Đã đổi mật khẩu."))
         button("Đăng xuất");assertTrue(visible("Chào ngày mới."));login(username,password);assertTrue(visible("Tài khoản hoặc mật khẩu không đúng."))
-        login(username,"KotlinNew@2026");assertTrue(visible("Sẵn sàng cho ngày mới."));text("Tài khoản").click();button("Đăng xuất")
+        login(username,"KotlinNew@2026");assertTrue(visible("Sẵn sàng cho ngày mới."));openAccount();button("Đăng xuất")
         configure("http://127.0.0.1:9");login(username,"KotlinNew@2026");assertTrue(visible("Không kết nối được máy chủ. Kiểm tra mạng và địa chỉ trong Máy chủ."));screenshot("13-kotlin-offline")
         configure(api.server);screenshot("14-kotlin-login")
     }

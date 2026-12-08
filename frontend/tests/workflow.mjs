@@ -1,7 +1,7 @@
 import { chromium, request } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-const base = (process.env.AGRI_BASE_URL || "http://127.0.0.1:8180"),
+const base = process.env.AGRI_BASE_URL || "http://127.0.0.1:8180",
   browser = await chromium.launch({ channel: "msedge", headless: true });
 const stamp = Date.now().toString().slice(-8),
   username = "ui_" + stamp,
@@ -95,11 +95,17 @@ try {
     .getByRole("button", { name: "Kết nối thẻ ảo", exact: true })
     .click();
   const selector = kiosk.getByLabel("Chọn thẻ ảo");
+  // The card list arrives asynchronously after opening the connection dialog.
+  await selector
+    .locator("option")
+    .filter({ hasText: name })
+    .waitFor({ state: "attached" });
   await selector.selectOption({
     label: (await selector.locator("option").allTextContents()).find((x) =>
       x.includes(name),
     ),
   });
+  assert((await selector.locator("option:checked").innerText()).includes(name));
   await kiosk.getByLabel("PIN thẻ", { exact: true }).fill("246810");
   await kiosk
     .getByRole("button", { name: "Xác thực thẻ", exact: true })

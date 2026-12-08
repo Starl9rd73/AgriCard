@@ -1,5 +1,11 @@
 # AgriCard — bàn giao cho người triển khai và AI
 
+## BẮT ĐẦU Ở ĐÂY: bản `main` AES/RSA — 08/12/2026
+
+Đọc **[docs/CARD-CRYPTO-HANDOFF.md](docs/CARD-CRYPTO-HANDOFF.md)** trước khi triển khai hoặc chỉnh sửa. Tài liệu này mô tả đầy đủ bản mới: protocol APDU v2, package AID mới, mã hóa AES-GCM trong applet, đăng ký/xác thực RSA, SQL nâng cấp, cấp lại thẻ cũ, chạy Docker, kiểm thử và trách nhiệm của AI tiếp quản. Phần bên dưới giữ hướng dẫn nền tảng; khi có khác biệt về thẻ, ưu tiên handoff AES/RSA.
+
+`main` = môn Thẻ thông minh. `security-branch` = môn Bảo mật ứng dụng. Không merge/cherry-pick toàn bộ hai nhánh chỉ để triển khai một môn. Không copy key/EEPROM từ repo/bản báo cáo vào máy mới; tạo bộ dữ liệu demo và khóa riêng trên máy triển khai.
+
 ## Đọc trước khi thao tác
 
 Đây là hệ thống nông trại **hoàn toàn ảo**, 1 farm An Nhiên, nhiều area, 1 kiosk ở cổng. Repo mới độc lập với agri-bot-mobileApp. Không cần thẻ, đầu đọc, ESP32, Eclipse hoặc PC/SC. Khuyên dùng Docker cho DB/BE/FE; bản chạy trực tiếp Windows vẫn được giữ. Không xóa database/EEPROM hay thay cấu hình Java toàn máy để sửa lỗi. Giữ UTF-8 khi đọc/ghi mã và SQL; trên Windows PowerShell 5.1 dùng `-Encoding UTF8` / `WriteAllText(..., UTF8Encoding(false))`, tránh pipe Unicode qua công cụ mặc định ASCII.

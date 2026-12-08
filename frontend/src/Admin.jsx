@@ -45,6 +45,44 @@ const menu = [
   ["areas", "Areas & thiết bị", MapPin],
   ["logs", "Lịch sử", History],
 ];
+
+function ProfileFields({ profile, record }) {
+  let offset = 0;
+  const labels = [
+    "Mã thẻ",
+    "Mã nhân viên",
+    "Họ tên không dấu",
+    "Ngày sinh",
+    "CCCD",
+  ];
+  return (
+    <div className="crypto-fields">
+      {profile.split("|").map((value, i) => {
+        const start = offset;
+        offset += value.length + 1;
+        // GCM preserves message length. A field may cross a 200-byte record boundary.
+        const fits = start + value.length <= 200;
+        return (
+          <div className="crypto-field" key={i}>
+            <strong>{labels[i] || "Trường " + (i + 1)}</strong>
+            <span>{value}</span>
+            <small>
+              Byte {start}–{start + value.length - 1} trong hồ sơ ASCII
+            </small>
+            <code>
+              {fits
+                ? record.slice(24 + start * 2, 24 + (start + value.length) * 2)
+                : "Nằm ở các bản ghi tiếp theo"}
+            </code>
+            <small>
+              Đoạn ciphertext tương ứng; dùng chung nonce/tag của bản ghi.
+            </small>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 export default function Admin({ user, logout, notify, run }) {
   const [page, setPage] = useState("overview"),
     [data, setData] = useState(null),
@@ -547,6 +585,22 @@ export default function Admin({ user, logout, notify, run }) {
                                   >
                                     Đọc thẻ
                                   </Button>
+                                  <Button
+                                    variant="small secondary"
+                                    disabled={c.crypto_version !== 2}
+                                    onClick={async () => {
+                                      const d = await run(() =>
+                                        api(
+                                          "/admin/cards/" + c.id + "/crypto",
+                                          "POST",
+                                        ),
+                                      );
+                                      if (d)
+                                        setModal({ type: "crypto", card: d });
+                                    }}
+                                  >
+                                    Kiểm tra AES / RSA
+                                  </Button>
                                 </>
                               )}
                               {c.status === "LOCKED" && (
@@ -683,11 +737,12 @@ export default function Admin({ user, logout, notify, run }) {
               review: "Chi tiết yêu cầu cấp thẻ",
               revoke: "Thu hồi thẻ",
               readCard: "Dữ liệu đọc từ thẻ ảo",
+              crypto: "Kiểm chứng AES và RSA trên applet",
               sample: "Nhập số đo mô phỏng",
             }[modal.type]
           }
           onClose={() => !busy && setModal(null)}
-          wide={["groups", "review"].includes(modal.type)}
+          wide={["groups", "review", "crypto"].includes(modal.type)}
         >
           {modal.type === "users" && (
             <form
@@ -846,6 +901,70 @@ export default function Admin({ user, logout, notify, run }) {
                 ảnh trong DB.
               </p>
             </>
+          )}
+          {modal.type === "crypto" && (
+            <div className="crypto-evidence">
+              <p className="info-note">
+                <CheckCircle2 size={18} /> RSA hợp lệ · Thử thách mới cho mỗi
+                lần kiểm tra
+              </p>
+              <p>
+                <strong>{modal.card.serial}</strong> · {modal.card.algorithm}
+              </p>
+              <p className="muted">
+                Nguồn: {modal.card.source}. Các bản ghi dưới đây được đọc trực
+                tiếp từ vùng lưu mã hóa của applet, không phải mã hóa lại ở
+                trình duyệt.
+              </p>
+              <div className="crypto-profile">
+                <img
+                  className="read-photo"
+                  src={modal.card.photo}
+                  alt="Ảnh giải mã từ thẻ"
+                />
+                <div>
+                  <strong>Hồ sơ sau khi applet giải mã AES</strong>
+                  <pre className="profile-text">{modal.card.profile}</pre>
+                </div>
+              </div>
+              <ProfileFields
+                profile={modal.card.profile}
+                record={modal.card.profileRecord}
+              />
+              <p className="muted">
+                Các trường được ghép bằng dấu | rồi mã hóa theo đoạn, không mã
+                hóa độc lập từng trường. Các byte đệm 0 cũng được mã hóa.
+              </p>
+              <p className="muted">
+                Mỗi bản ghi: nonce 12 byte | ciphertext 200 byte | GCM tag 16
+                byte. Hiển thị bản ghi đầu của từng loại dữ liệu; hồ sơ và ảnh
+                bên trên đã đọc đủ các đoạn.
+              </p>
+              {[
+                ["AID của nhân viên", modal.card.aid],
+                [
+                  "Hồ sơ lưu trong thẻ — bản ghi mã hóa",
+                  modal.card.profileRecord,
+                ],
+                ["Ảnh lưu trong thẻ — bản ghi mã hóa", modal.card.photoRecord],
+                ["Thử thách ngẫu nhiên — 32 byte", modal.card.challenge],
+                ["Chữ ký RSA từ thẻ — 256 byte", modal.card.signature],
+                [
+                  "Khóa công khai đã đăng ký — X.509 / Base64",
+                  modal.card.publicKey,
+                ],
+              ].map(([label, value]) => (
+                <div key={label}>
+                  <strong>{label}</strong>
+                  <pre className="profile-text">{value}</pre>
+                </div>
+              ))}
+              <p className="muted">
+                Khóa AES và khóa riêng RSA không được xuất khỏi applet. Đây là
+                bảo vệ dữ liệu lưu trữ và xác thực thẻ; chưa phải mã hóa đường
+                truyền APDU.
+              </p>
+            </div>
           )}
           {modal.type === "sample" && (
             <form
