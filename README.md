@@ -1,4 +1,4 @@
-# AgriCard — Nông trại An Nhiên
+# AgriCard — Trang trại An Nhiên
 
 ## Môn Thẻ thông minh — AES và RSA (nhánh `main`)
 
@@ -34,7 +34,7 @@ Hệ thống hoàn toàn ảo: **một farm, nhiều area, một kiosk ở cổn
 
 Ảnh chụp từ bản chạy và kiểm thử, lưu trong [docs/images](docs/images). App nhân viên là **Kotlin native**; admin và kiosk là React web.
 
-| Quản trị nông trại | Ma trận phân quyền theo area |
+| Quản trị trang trại | Ma trận phân quyền theo area |
 |---|---|
 | ![Tổng quan admin](docs/images/admin-overview.png) | ![Ma trận quyền](docs/images/permission-matrix.png) |
 

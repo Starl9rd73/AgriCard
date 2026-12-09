@@ -90,7 +90,7 @@ function App() {
         <div className="boot">
           <Brand />
           <span className="spinner" />
-          Đang kết nối nông trại…
+          Đang kết nối trang trại…
         </div>
       ) : routes === "landing" ? (
         <Landing />
@@ -133,14 +133,14 @@ function Landing() {
       <Brand />
       <div className="eyebrow">NÔNG NGHIỆP THÔNG MINH · THẺ JAVA CARD</div>
       <h1>
-        Một nông trại.
+        Một trang trại.
         <br />
         <em>Mọi kết nối xanh.</em>
       </h1>
       <p>
         Quản lý nhân sự, xác thực thẻ và chăm sóc từng khu vực
         <br />
-        trong một hệ sinh thái nông trại ảo.
+        trong một hệ sinh thái trang trại ảo.
       </p>
       <div className="portal-grid">
         {[
@@ -159,7 +159,7 @@ function Landing() {
           [
             "/kiosk",
             Monitor,
-            "Kiosk nông trại",
+            "Kiosk trang trại",
             "Kết nối thẻ, giám sát và điều khiển.",
           ],
         ].map(([url, Icon, name, desc]) => (
@@ -206,7 +206,7 @@ function Login({ mode, signed, run }) {
           <br />
           <em>con người.</em>
         </h1>
-        <p>Hệ thống thẻ nhân viên và quản lý nông trại thông minh An Nhiên.</p>
+        <p>Hệ thống thẻ nhân viên và quản lý trang trại thông minh An Nhiên.</p>
         <div className="field-art">
           <div className="field-row" />
           <div className="field-row" />
@@ -215,7 +215,7 @@ function Login({ mode, signed, run }) {
           <Sprout size={120} />
         </div>
         <footer>
-          AN NHIÊN FARM <span>01 / NÔNG TRẠI KẾT NỐI</span>
+          AN NHIÊN FARM <span>01 / TRANG TRẠI KẾT NỐI</span>
         </footer>
       </section>
       <section className="login-form">
@@ -233,7 +233,7 @@ function Login({ mode, signed, run }) {
           <p className="muted">
             Đăng nhập để{" "}
             {mode === "admin"
-              ? "quản lý nông trại của bạn."
+              ? "quản lý trang trại của bạn."
               : "theo dõi hồ sơ và thẻ của bạn."}
           </p>
           <form onSubmit={submit}>
@@ -275,7 +275,7 @@ function Login({ mode, signed, run }) {
               : "Tài khoản do admin cấp. PIN thẻ khác mật khẩu đăng nhập."}
           </div>
         </div>
-        <small className="login-footer">AgriCard • Nông trại An Nhiên</small>
+        <small className="login-footer">AgriCard • Trang trại An Nhiên</small>
       </section>
     </div>
   );

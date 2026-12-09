@@ -144,7 +144,7 @@ class MainActivity : Activity() {
         when (page) { "card" -> renderCard(); "account" -> renderAccount(); "request" -> renderRequest(); else -> renderHome() }
     }
     private fun renderHome() {
-        frame("Xin chào,\n${name.split(' ').takeLast(2).joinToString(" ")}", "Một kết nối nhỏ, cùng chăm sóc nông trại xanh.")
+        frame("Xin chào,\n${name.split(' ').takeLast(2).joinToString(" ")}", "Một kết nối nhỏ, cùng chăm sóc trang trại xanh.")
         val hero = ui.panel(content, true)
         val request = latest(); val card = liveCard()
         ui.add(hero, ui.text(if (card != null) "Sẵn sàng cho ngày mới." else if (request != null) labels[request.optString("status")] ?: "Đang xử lý" else "Bắt đầu hành trình xanh.", 23f, ui.dark, true))
@@ -170,7 +170,7 @@ class MainActivity : Activity() {
         ui.add(content, ui.button("Làm mới", true) { refresh() })
     }
     private fun renderCard() {
-        frame("Thẻ của tôi", "Danh tính của bạn trong nông trại.")
+        frame("Thẻ của tôi", "Danh tính của bạn trong trang trại.")
         val cards = overview?.optJSONArray("cards") ?: JSONArray()
         if (cards.length() == 0) { ui.add(content, ui.text("Bạn chưa được cấp thẻ.")); if (canRequest()) ui.add(content, ui.button("Yêu cầu cấp thẻ") { beginRequest() }) }
         for (i in 0 until cards.length()) {

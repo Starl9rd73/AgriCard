@@ -382,7 +382,7 @@ try {
   assert.equal(await kiosk.locator(".area-tabs>button").count(), 2);
   await kiosk.getByRole("button", { name: "Hoàn tất", exact: true }).click();
   await kiosk
-    .getByRole("heading", { name: "Nhịp sống của nông trại" })
+    .getByRole("heading", { name: "Nhịp sống của trang trại" })
     .waitFor();
   pass("Kiosk UI card verification, area scoping and explicit logout");
   assert.deepEqual(consoleErrors, []);

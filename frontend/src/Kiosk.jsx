@@ -222,7 +222,7 @@ export default function Kiosk({ user, signed, logout, notify, run }) {
         <div className="kiosk-location">
           <MapPin size={17} />
           <div>
-            Nông trại An Nhiên<small>Kiosk cổng chính · Thiết bị ảo</small>
+            Trang trại An Nhiên<small>Kiosk cổng chính · Thiết bị ảo</small>
           </div>
         </div>
         <div className="kiosk-clock">
@@ -259,10 +259,10 @@ export default function Kiosk({ user, signed, logout, notify, run }) {
         <div className="page-heading">
           <div>
             <span className="eyebrow">
-              {user ? "KHÔNG GIAN LÀM VIỆC CỦA BẠN" : "GIÁM SÁT NÔNG TRẠI"}
+              {user ? "KHÔNG GIAN LÀM VIỆC CỦA BẠN" : "GIÁM SÁT TRANG TRẠI"}
             </span>
             <h1>
-              {user ? "Chăm sóc khu vực được cấp" : "Nhịp sống của nông trại"}
+              {user ? "Chăm sóc khu vực được cấp" : "Nhịp sống của trang trại"}
             </h1>
             <p className="muted">
               {user
@@ -467,7 +467,7 @@ export default function Kiosk({ user, signed, logout, notify, run }) {
           <Sprout size={15} /> An Nhiên Farm
         </span>
         <span>JAVA CARD SIMULATOR · FULL VIRTUAL</span>
-        <span>Hệ thống nông trại thông minh</span>
+        <span>Hệ thống trang trại thông minh</span>
       </footer>
       {modal && (
         <Modal

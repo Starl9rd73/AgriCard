@@ -8,7 +8,7 @@
 
 ## Đọc trước khi thao tác
 
-Đây là hệ thống nông trại **hoàn toàn ảo**, 1 farm An Nhiên, nhiều area, 1 kiosk ở cổng. Repo mới độc lập với agri-bot-mobileApp. Không cần thẻ, đầu đọc, ESP32, Eclipse hoặc PC/SC. Khuyên dùng Docker cho DB/BE/FE; bản chạy trực tiếp Windows vẫn được giữ. Không xóa database/EEPROM hay thay cấu hình Java toàn máy để sửa lỗi. Giữ UTF-8 khi đọc/ghi mã và SQL; trên Windows PowerShell 5.1 dùng `-Encoding UTF8` / `WriteAllText(..., UTF8Encoding(false))`, tránh pipe Unicode qua công cụ mặc định ASCII.
+Đây là hệ thống trang trại **hoàn toàn ảo**, 1 farm An Nhiên, nhiều area, 1 kiosk ở cổng. Repo mới độc lập với agri-bot-mobileApp. Không cần thẻ, đầu đọc, ESP32, Eclipse hoặc PC/SC. Khuyên dùng Docker cho DB/BE/FE; bản chạy trực tiếp Windows vẫn được giữ. Không xóa database/EEPROM hay thay cấu hình Java toàn máy để sửa lỗi. Giữ UTF-8 khi đọc/ghi mã và SQL; trên Windows PowerShell 5.1 dùng `-Encoding UTF8` / `WriteAllText(..., UTF8Encoding(false))`, tránh pipe Unicode qua công cụ mặc định ASCII.
 
 ## Ưu tiên triển khai Docker cho DB/BE/FE
 

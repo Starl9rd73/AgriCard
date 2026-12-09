@@ -109,7 +109,7 @@ export default function Employee({ user, logout, notify, run }) {
             )}
           </h1>
           <p className="muted">
-            Một kết nối nhỏ, cùng chăm sóc nông trại xanh.
+            Một kết nối nhỏ, cùng chăm sóc trang trại xanh.
           </p>
         </div>
         {!data ? (
@@ -130,14 +130,14 @@ export default function Employee({ user, logout, notify, run }) {
                     </h2>
                     <p>
                       {card
-                        ? "Mang danh tính của bạn đến kiosk để kết nối với nông trại."
+                        ? "Mang danh tính của bạn đến kiosk để kết nối với trang trại."
                         : req?.status === "REVISION"
                           ? req.note
                           : req?.status === "REJECTED"
                             ? req.note
                             : req
                               ? "Yêu cầu đã được ghi nhận. Bạn có thể theo dõi tiến trình bên dưới."
-                              : "Gửi hồ sơ để được cấp thẻ và quyền làm việc tại nông trại."}
+                              : "Gửi hồ sơ để được cấp thẻ và quyền làm việc tại trang trại."}
                     </p>
                     {canRequest && (
                       <Button

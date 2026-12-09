@@ -145,7 +145,7 @@ export default function Admin({ user, logout, notify, run }) {
         <Brand light />
         <div className="workspace">
           <span className="live-dot" />
-          Nông trại An Nhiên<small>Môi trường mô phỏng</small>
+          Trang trại An Nhiên<small>Môi trường mô phỏng</small>
         </div>
         <span className="nav-label">KHÔNG GIAN QUẢN TRỊ</span>
         <nav>
@@ -179,7 +179,7 @@ export default function Admin({ user, logout, notify, run }) {
       <main className="admin-main">
         <header className="topbar">
           <span>
-            Nông trại <ChevronRight size={14} /> <strong>{title}</strong>
+            Trang trại <ChevronRight size={14} /> <strong>{title}</strong>
           </span>
           <div>
             <span className="environment">
@@ -202,7 +202,7 @@ export default function Admin({ user, logout, notify, run }) {
                 {
                   {
                     overview:
-                      "Một góc nhìn tổng thể cho nông trại đang phát triển.",
+                      "Một góc nhìn tổng thể cho trang trại đang phát triển.",
                     users: "Quản lý con người, kết nối những giá trị.",
                     requests: "Kiểm tra hồ sơ và phát hành thẻ nhân viên.",
                     groups: "Đúng người, đúng khu vực, đúng quyền hạn.",
@@ -245,7 +245,7 @@ export default function Admin({ user, logout, notify, run }) {
                         CHÀO NGÀY MỚI, QUẢN TRỊ VIÊN
                       </span>
                       <h2>
-                        Nông trại xanh.
+                        Trang trại xanh.
                         <br />
                         Vận hành thông minh.
                       </h2>
@@ -271,7 +271,7 @@ export default function Admin({ user, logout, notify, run }) {
                       label="Nhân viên"
                       value={data.users}
                       icon={Users}
-                      note="Cùng chăm sóc nông trại"
+                      note="Cùng chăm sóc trang trại"
                     />
                     <Stat
                       label="Chờ xử lý"
@@ -295,7 +295,7 @@ export default function Admin({ user, logout, notify, run }) {
                   <div className="two-col">
                     <section className="panel">
                       <div className="panel-heading">
-                        <h2>Khu vực nông trại</h2>
+                        <h2>Khu vực trang trại</h2>
                         <button
                           className="text-btn"
                           onClick={() => navigate("areas")}
@@ -340,7 +340,7 @@ export default function Admin({ user, logout, notify, run }) {
                       ) : (
                         <Empty
                           title="Ngày mới bắt đầu"
-                          text="Hoạt động của nông trại sẽ được ghi nhận ở đây."
+                          text="Hoạt động của trang trại sẽ được ghi nhận ở đây."
                         />
                       )}
                     </section>
