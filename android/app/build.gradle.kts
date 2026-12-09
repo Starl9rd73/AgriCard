@@ -1,5 +1,6 @@
 plugins { id("com.android.application") }
 android { namespace="vn.agricard.mobile";compileSdk=37
+ sourceSets["main"].kotlin.srcDir("../shared/src/main/java")
  defaultConfig {applicationId="vn.agricard.mobile";minSdk=26;targetSdk=37;versionCode=2;versionName="1.1.0"
  testInstrumentationRunner="androidx.test.runner.AndroidJUnitRunner"}
  buildFeatures { buildConfig=true }

@@ -7,7 +7,21 @@ Giao diện Android được viết bằng **Kotlin + native Android Views**, g�
 - Portrait.kt: document picker → decode có giới hạn → crop 160×200 → JPEG <=12.288 byte. Giữ Unicode ở DB, backend chuyển không dấu khi ghi thẻ.
 - NativeUi.kt: native controls, màu xanh đồng nhất hệ thống, ScrollView và label accessibility.
 
-## Build
+## AgriCard Kiosk
+
+Module `:kiosk` tạo APK riêng với mã gói `vn.agricard.kiosk`. App dùng Android Views và gọi các API `/public` và `/kiosk`. Màn hình công khai hiển thị cảm biến và lịch sử theo khu vực. Sau khi chọn thẻ ảo và xác thực PIN qua applet, nhân viên có thể xem nhật ký, bật/tắt thiết bị, hẹn giờ tưới, cấu hình tưới tự động theo bộ quyền và đổi PIN.
+
+Trên màn hình **Khu vực được cấp**, chạm vào thẻ của khu vực muốn xem. Mở **Lịch sử thao tác** trong trang chi tiết để xem lệnh, thiết bị, người thao tác và kết quả của khu vực đó. Mở **Lịch sử cảm biến** để chọn chỉ số và xem các lần đo. Nút **Quay lại** hoặc thao tác Back của Android đưa bạn về khu vực đang xem.
+
+Token phiên chỉ nằm trong RAM. Bấm **Hoàn tất** hoặc đưa app xuống nền để kết thúc phiên. Khi để app mở, kiosk cảnh báo sau 120 giây không tương tác và kết thúc phiên sau 15 giây nữa.
+
+Kiosk tự kết nối khi mở. Bản mới cài trên giả lập mặc định dùng `http://10.0.2.2:8180`. Khi nâng cấp, kiosk tiếp tục dùng địa chỉ đã lưu. Để đặt địa chỉ LAN cho APK demo khi triển khai, chạy `.\scripts\Android.ps1 -Kiosk -Device <mã-thiết-bị> -KioskServerUrl http://192.168.1.20:8180` và thay IP bằng địa chỉ backend thực tế. Để dùng cổng chuyển tiếp qua USB, chạy với `-Port 8180` thay cho `-KioskServerUrl`.
+
+Từ thư mục `android`, chạy `.\gradlew.bat :kiosk:assembleDebug`. APK nằm ở `kiosk/build/outputs/apk/debug/kiosk-debug.apk`. Từ thư mục gốc, chạy `.\Open-Android.cmd -Kiosk` để mở trên giả lập. Cho phép truy cập mạng nội bộ khi Android hỏi.
+
+Để chạy kiểm thử tích hợp, build cả `:kiosk:assembleDebugAndroidTest`. Từ thư mục gốc chạy `python tests/android_kiosk.py --device emulator-5554 --backend-image agricard-backend` với đúng mã giả lập của bạn. Test tạo database và EEPROM tạm, cấp một thẻ riêng, thao tác trên giao diện Android và kiểm tra bơm tắt khi hết hạn. Cấu hình máy chủ ban đầu của app được khôi phục sau test.
+
+## Build app nhân viên
 
 Mở thư mục `android` trong Android Studio, cài Android SDK 37, build app. Hoặc:
 

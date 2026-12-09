@@ -87,7 +87,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\Seed-Demo.ps1
 
 Backend JAR bị Windows khóa khi đang chạy, phải Stop trước Build. Build biên dịch applet/CAP/verifier/bridge, npm ci/build, Maven package gồm unit test. Test UI dùng Microsoft Edge headless, không quay màn hình PC; nếu máy không có Edge cần cài trình duyệt hoặc điều chỉnh channel có kiểm thử. Bộ E2E tạo thêm user qa_/ui_, không tự xóa dữ liệu. File chứng cứ tại test-results, xem TESTING.md. Test idle chờ 135 giây thật; không bỏ chờ rồi tuyên bố pass. Cảnh báo 120s + 15s; backend tự kiểm tra, polling không kéo dài phiên.
 
-Android: `Build.ps1 -Android` cần Android SDK 37, dùng Gradle wrapper; có thể cần tải JDK 21 cho Gradle. Sau build `dist/AgriCard-Employee.apk`. Mở emulator rồi `Open-Android.cmd`. API 37 hỏi quyền mạng nội bộ, phải cho phép. URL emulator http://10.0.2.2:8180; điện thoại USB dùng adb reverse, hoặc LAN/IP máy BE. Backend phải đang chạy.
+`Build.ps1 -Android` dùng Gradle wrapper và Android SDK 37 để tạo `dist/AgriCard-Employee.apk` và `dist/AgriCard-Kiosk.apk`. Gradle có thể cần tải JDK 21. Chạy `Open-Android.cmd` cho app nhân viên hoặc `Open-Android-Kiosk.cmd` cho kiosk. Cả hai app gọi backend đang chạy qua `http://10.0.2.2:8180` trên giả lập. Với điện thoại, dùng adb reverse qua USB hoặc địa chỉ LAN của máy chủ. Cho phép quyền mạng nội bộ khi Android hỏi.
 
 ## Bảo toàn dữ liệu và xử lý lỗi
 

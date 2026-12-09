@@ -81,7 +81,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Start.ps
 |---|---|---|
 | Admin | http://localhost:8180/admin | `admin` / `AgriAdmin@2026` |
 | Nhân viên (web; app Kotlin gọi cùng API) | http://localhost:8180/employee | `nv01` / `NhanVien@2026` |
-| Kiosk | http://localhost:8180/kiosk | Chọn thẻ Nguyễn Minh An, PIN `123456` |
+| Kiosk (web và Android) | http://localhost:8180/kiosk hoặc `Open-Android-Kiosk.cmd` | Chọn thẻ Nguyễn Minh An, PIN `123456` |
 
 `nv01` đã được cấp thẻ mẫu, dùng ảnh avatar minh họa, CCCD giả `000000000001`, có quyền điều khiển ở Nhà kính A và chỉ xem ở Vườn rau B. Không có quyền ở Vườn cây C. Muốn thử **toàn bộ quy trình từ đầu**, tạo tài khoản nhân viên mới trong admin.
 
@@ -104,18 +104,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Start.ps
 
 ## App Android
 
-APK: `android\app\build\outputs\apk\debug\app-debug.apk` và bản bàn giao `dist\AgriCard-Employee.apk`.
+AgriCard có hai ứng dụng Kotlin native, cài được song song và gọi cùng backend qua REST.
 
-Đây là **app Android Kotlin native**, giao diện viết bằng Android Views, gọi REST API trực tiếp. Không dùng WebView. Có đăng nhập, hồ sơ/ảnh/PIN, trạng thái xét duyệt, thẻ được cấp, khu vực, đổi mật khẩu, cấu hình máy chủ và đăng xuất. Xem [android/README.md](android/README.md) để build và kiểm thử native UI.
+- **AgriCard Nhân viên** quản lý hồ sơ, yêu cầu cấp thẻ, khu vực được cấp và mật khẩu tài khoản. Mở bằng `Open-Android.cmd`.
+- **AgriCard Kiosk** hiển thị cảm biến, xác thực thẻ ảo bằng PIN và điều khiển thiết bị theo quyền. Mở bằng `Open-Android-Kiosk.cmd`. Chọn **Kết nối thẻ ảo** để dùng thẻ đã cấp.
 
-- Mở emulator trong Android Studio rồi chạy `Open-Android.cmd` để cài và mở app.
+- Build APK từ thư mục `android` bằng `.\gradlew.bat :app:assembleDebug :kiosk:assembleDebug`. Hướng dẫn kiểm thử từng app nằm trong [android/README.md](android/README.md).
 - Hoặc PowerShell chỉ định đúng thiết bị:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Android.ps1 -Device emulator-5554
 ```
 
-- Trong app, nút **Cấu hình máy chủ**:
+- Kiosk tự kết nối khi mở. Địa chỉ backend của kiosk có thể đặt [khi triển khai APK](android/README.md#agricard-kiosk).
+- Trong app nhân viên, nút **Cấu hình máy chủ**:
   - Emulator: `http://10.0.2.2:8180`.
   - Điện thoại USB sau `adb reverse tcp:8180 tcp:8180`: `http://127.0.0.1:8180`.
   - Điện thoại cùng LAN: `http://IP-máy-chạy-BE:8180`; Windows cần cho phép cổng 8180 trên mạng riêng nếu dùng LAN.
@@ -177,7 +179,7 @@ Không copy riêng source và không copy nóng thư mục PostgreSQL đang ch�
 powershell -ExecutionPolicy Bypass -File D:\AgriCard\scripts\Prepare-Transfer.ps1 -Destination D:\AgriCard-Transfer-New
 ```
 
-Script dừng app, tạo PostgreSQL backup, chép JDK/Maven/Oracle SDK/Simulator/PostgreSQL, source và dữ liệu thẻ. Có thể xuất gói ngay cả khi chưa build Android. Nếu đã chạy `Build.ps1 -Android`, gói sẽ có `dist/AgriCard-Employee.apk`. Copy **toàn bộ thư mục mới** sang máy Windows của bạn, tốt nhất vào đường dẫn ngắn như `D:\AgriCard`.
+Script dừng app, tạo PostgreSQL backup, chép JDK/Maven/Oracle SDK/Simulator/PostgreSQL, source và dữ liệu thẻ. Có thể xuất gói ngay cả khi chưa build Android. Sau khi chạy `Build.ps1 -Android`, gói sẽ có `dist/AgriCard-Employee.apk` và `dist/AgriCard-Kiosk.apk`. Copy **toàn bộ thư mục mới** sang máy Windows của bạn, tốt nhất vào đường dẫn ngắn như `D:\AgriCard`.
 
 Trên máy đích: **Restore.cmd một lần → Start.cmd**. Có bản PostgreSQL mới riêng, không cần Docker hay cài dịch vụ hệ thống. Để dev tiếp, cài Node.js và Android Studio/SDK trên máy đích nếu chưa có. Giữ các tệp giấy phép công cụ đi kèm, không công khai gói dữ liệu có khóa/PIN mã hóa.
 
