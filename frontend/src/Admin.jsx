@@ -748,9 +748,16 @@ export default function Admin({ user, logout, notify, run }) {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
+                const form = e.currentTarget;
+                const { fullName, username, password, confirmPassword } =
+                  Object.fromEntries(new FormData(form));
+                if (confirmPassword !== password) {
+                  form.elements.confirmPassword.focus();
+                  return notify("Mật khẩu xác nhận chưa khớp.", true);
+                }
                 mutate(
                   "/admin/users",
-                  Object.fromEntries(new FormData(e.target)),
+                  { fullName, username, password },
                   "Đã tạo tài khoản nhân viên",
                 );
               }}
@@ -769,7 +776,21 @@ export default function Admin({ user, logout, notify, run }) {
                 label="Mật khẩu ban đầu"
                 hint="Tối thiểu 8 ký tự. Bàn giao riêng cho nhân viên."
               >
-                <input name="password" type="password" required minLength={8} />
+                <input
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                  minLength={8}
+                />
+              </Field>
+              <Field label="Xác nhận mật khẩu">
+                <input
+                  name="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  required
+                />
               </Field>
               <Button type="submit" disabled={busy} variant="full">
                 Tạo tài khoản
@@ -1079,6 +1100,9 @@ function Review({ request: q, groups, busy, mutate }) {
   const [group, setGroup] = useState(""),
     [note, setNote] = useState("");
   const actionable = ["PENDING", "FAILED"].includes(q.status);
+  const description = groups
+    .find((g) => String(g.id) === group)
+    ?.description?.trim();
   return (
     <>
       <div className="review-layout">
@@ -1118,10 +1142,8 @@ function Review({ request: q, groups, busy, mutate }) {
                   ))}
                 </select>
               </Field>
-              {group && (
-                <div className="permission-preview">
-                  {groups.find((g) => g.id === Number(group))?.description}
-                </div>
+              {description && (
+                <div className="permission-preview">{description}</div>
               )}
               <Field
                 label="Ghi chú xử lý"

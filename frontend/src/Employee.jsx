@@ -270,10 +270,17 @@ export default function Employee({ user, logout, notify, run }) {
                 <form
                   onSubmit={async (e) => {
                     e.preventDefault();
-                    const form = e.target;
+                    const form = e.currentTarget;
+                    const { oldPassword, newPassword, confirmPassword } =
+                      Object.fromEntries(new FormData(form));
+                    if (confirmPassword !== newPassword) {
+                      form.elements.confirmPassword.focus();
+                      return notify("Mật khẩu xác nhận chưa khớp.", true);
+                    }
                     setBusy(true);
-                    const f = Object.fromEntries(new FormData(form));
-                    const ok = await run(() => api("/me/password", "POST", f));
+                    const ok = await run(() =>
+                      api("/me/password", "POST", { oldPassword, newPassword }),
+                    );
                     setBusy(false);
                     if (ok) {
                       notify("Đã đổi mật khẩu");
@@ -282,13 +289,27 @@ export default function Employee({ user, logout, notify, run }) {
                   }}
                 >
                   <Field label="Mật khẩu hiện tại">
-                    <input name="oldPassword" type="password" required />
+                    <input
+                      name="oldPassword"
+                      type="password"
+                      autoComplete="current-password"
+                      required
+                    />
                   </Field>
                   <Field label="Mật khẩu mới">
                     <input
                       name="newPassword"
                       type="password"
+                      autoComplete="new-password"
                       minLength={8}
+                      required
+                    />
+                  </Field>
+                  <Field label="Xác nhận mật khẩu mới">
+                    <input
+                      name="confirmPassword"
+                      type="password"
+                      autoComplete="new-password"
                       required
                     />
                   </Field>
