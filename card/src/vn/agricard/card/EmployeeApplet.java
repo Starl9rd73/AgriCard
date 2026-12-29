@@ -4,234 +4,445 @@ import javacard.framework.*;
 import javacard.security.*;
 import javacardx.crypto.*;
 
-/** One employee per instance. Persistent profile/photo buffers contain AES-GCM records only. */
+/**
+ * Java Card 3.2 employee identity applet (one instance per employee).
+ *
+ * <p>Security model:
+ * <ul>
+ *   <li>PIN authentication managed by {@link OwnerPIN} (max 3 consecutive failures).</li>
+ *   <li>Persistent profile and JPEG photo buffers store AES-256-GCM records only:
+ *       {@code nonce[12] | ciphertext[200] | tag[16]}.</li>
+ *   <li>Per-instance RSA-2048 keypair signs 32-byte server challenges before PIN verification.</li>
+ * </ul>
+ */
 public final class EmployeeApplet extends Applet {
-  private static final short CHUNK = 200, RECORD = 228;
-  private final OwnerPIN pin = new OwnerPIN((byte) 3, (byte) 8);
-  // Per record: nonce[12] | ciphertext[200] | authentication tag[16].
-  private final byte[] info = new byte[684];
+
+  // ---------------------------------------------------------------------------
+  // APDU protocol & cryptographic layout constants
+  // ---------------------------------------------------------------------------
+
+  private static final byte CLA_PROPRIETARY = (byte) 0x80;
+
+  // PIN instructions
+  private static final byte INS_SET_PIN = 0x10;
+  private static final byte INS_VERIFY_PIN = 0x20;
+  private static final byte INS_CHANGE_PIN = 0x21;
+
+  // Encrypted storage write & allocation instructions
+  private static final byte INS_WRITE_PROFILE = 0x30;
+  private static final byte INS_WRITE_IMAGE = 0x31;
+  private static final byte INS_ALLOCATE_IMAGE = 0x32;
+
+  // Encrypted storage read instructions (decrypted & raw ciphertext inspection)
+  private static final byte INS_READ_PROFILE = 0x40;
+  private static final byte INS_READ_IMAGE = 0x41;
+  private static final byte INS_READ_RAW_PROFILE = 0x42;
+  private static final byte INS_READ_RAW_IMAGE = 0x43;
+
+  // Status & RSA challenge-response instructions
+  private static final byte INS_GET_STATUS = 0x50;
+  private static final byte INS_GET_RSA_MODULUS = 0x60;
+  private static final byte INS_GET_RSA_EXPONENT = 0x61;
+  private static final byte INS_SIGN_CHALLENGE = 0x62;
+
+  // Status words
+  private static final short SW_PIN_BLOCKED = (short) 0x6983;
+  private static final short SW_PIN_TRIES_PREFIX = (short) 0x63C0;
+
+  // Storage & buffer limits (CHUNK and RECORD names kept for APDU tamper-test fixture)
+  private static final short CHUNK = 200;
+  private static final short NONCE_LEN = 12;
+  private static final short TAG_LEN = 16;
+  private static final short RECORD = (short) (NONCE_LEN + CHUNK + TAG_LEN); // 228 bytes
+  private static final short AAD_LEN = 5;
+  private static final short INPUT_BUF_LEN = 240;
+  private static final short OUTPUT_BUF_LEN = 256;
+  private static final short MAX_PROFILE_LEN = 512;
+  private static final short PROFILE_STORAGE_LEN = (short) (3 * RECORD); // 684 bytes
+  private static final short MAX_IMAGE_LEN = 12288;
+  private static final short RSA_CHUNK_MAX = 220;
+  private static final short CHALLENGE_LEN = 32;
+  private static final byte PIN_MIN_LEN = 4;
+  private static final byte PIN_MAX_LEN = 8;
+  private static final byte PIN_MAX_TRIES = 3;
+  private static final byte AES_KEY_BYTES = 32;
+  private static final byte CRYPTO_VERSION = 2;
+
+  // ---------------------------------------------------------------------------
+  // Per-instance persistent state (names `info` and `record` preserved for fixture)
+  // ---------------------------------------------------------------------------
+
+  private final OwnerPIN pin = new OwnerPIN(PIN_MAX_TRIES, PIN_MAX_LEN);
+  private final byte[] info = new byte[PROFILE_STORAGE_LEN];
   private byte[] image;
-  // Instances share one package context and serialized basic-channel access. Reuse bounded
-  // RAM scratch buffers; the AES/RSA keys and encrypted persistent data remain per-instance.
-  private static byte[] input, record, aad, output;
   private final AESKey aes =
       (AESKey) KeyBuilder.buildKey(KeyBuilder.TYPE_AES, KeyBuilder.LENGTH_AES_256, false);
   private final KeyPair rsa = new KeyPair(KeyPair.ALG_RSA_CRT, KeyBuilder.LENGTH_RSA_2048);
+
+  private short infoLen;
+  private short imageLen;
+  private short imageTarget;
+  private boolean ready;
+
+  // ---------------------------------------------------------------------------
+  // Shared transient scratch buffers & crypto engines (serialized basic channel)
+  // ---------------------------------------------------------------------------
+
+  private static byte[] input;
+  private static byte[] record;
+  private static byte[] aad;
+  private static byte[] output;
   private static RandomData random;
   private static AEADCipher gcm;
   private static Signature signer;
-  private short infoLen, imageLen, imageTarget;
-  private boolean ready;
+
+  // ---------------------------------------------------------------------------
+  // Lifecycle
+  // ---------------------------------------------------------------------------
 
   private EmployeeApplet() {
-    if (input == null) {
-      input = JCSystem.makeTransientByteArray((short) 240, JCSystem.CLEAR_ON_DESELECT);
-      record = JCSystem.makeTransientByteArray(RECORD, JCSystem.CLEAR_ON_DESELECT);
-      aad = JCSystem.makeTransientByteArray((short) 5, JCSystem.CLEAR_ON_DESELECT);
-      output = JCSystem.makeTransientByteArray((short) 256, JCSystem.CLEAR_ON_DESELECT);
-      random = RandomData.getInstance(RandomData.ALG_SECURE_RANDOM);
-      gcm = (AEADCipher) Cipher.getInstance(AEADCipher.ALG_AES_GCM, false);
-      signer = Signature.getInstance(Signature.ALG_RSA_SHA_256_PKCS1, false);
+    initSharedResources();
+    initializeInstanceKeys();
+  }
+
+  private static void initSharedResources() {
+    if (input != null) {
+      return;
     }
-    random.generateData(input, (short) 0, (short) 32);
+    input = JCSystem.makeTransientByteArray(INPUT_BUF_LEN, JCSystem.CLEAR_ON_DESELECT);
+    record = JCSystem.makeTransientByteArray(RECORD, JCSystem.CLEAR_ON_DESELECT);
+    aad = JCSystem.makeTransientByteArray(AAD_LEN, JCSystem.CLEAR_ON_DESELECT);
+    output = JCSystem.makeTransientByteArray(OUTPUT_BUF_LEN, JCSystem.CLEAR_ON_DESELECT);
+    random = RandomData.getInstance(RandomData.ALG_SECURE_RANDOM);
+    gcm = (AEADCipher) Cipher.getInstance(AEADCipher.ALG_AES_GCM, false);
+    signer = Signature.getInstance(Signature.ALG_RSA_SHA_256_PKCS1, false);
+  }
+
+  private void initializeInstanceKeys() {
+    random.generateData(input, (short) 0, AES_KEY_BYTES);
     aes.setKey(input, (short) 0);
-    Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
+    clearInputBuffer();
     rsa.genKeyPair();
   }
 
-  public static void install(byte[] b, short o, byte n) {
-    new EmployeeApplet().register(b, (short) (o + 1), b[o]);
+  public static void install(byte[] bArray, short bOffset, byte bLength) {
+    new EmployeeApplet().register(bArray, (short) (bOffset + 1), bArray[bOffset]);
   }
 
   public void deselect() {
     pin.reset();
   }
 
-  private short receive(APDU a) {
-    short n = a.setIncomingAndReceive(), total = a.getIncomingLength(), copied = 0;
-    if (total > 240) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-    while (copied < total) {
-      if (n <= 0 || n > total - copied) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-      Util.arrayCopyNonAtomic(a.getBuffer(), a.getOffsetCdata(), input, copied, n);
-      copied += n;
-      if (copied < total) n = a.receiveBytes(a.getOffsetCdata());
+  // ---------------------------------------------------------------------------
+  // APDU Dispatcher
+  // ---------------------------------------------------------------------------
+
+  public void process(APDU apdu) {
+    if (selectingApplet()) {
+      return;
     }
-    return total;
+    byte[] buf = apdu.getBuffer();
+    if (buf[ISO7816.OFFSET_CLA] != CLA_PROPRIETARY) {
+      ISOException.throwIt(ISO7816.SW_CLA_NOT_SUPPORTED);
+    }
+
+    byte ins = buf[ISO7816.OFFSET_INS];
+    short offset = Util.getShort(buf, ISO7816.OFFSET_P1);
+    validateP1P2(ins, offset);
+
+    switch (ins) {
+      case INS_SET_PIN:
+        handleSetPin(apdu);
+        break;
+      case INS_VERIFY_PIN:
+        handleVerifyPin(apdu);
+        break;
+      case INS_CHANGE_PIN:
+        handleChangePin(apdu);
+        break;
+      case INS_WRITE_PROFILE:
+      case INS_WRITE_IMAGE:
+        requireAuthenticated();
+        writeEncryptedRecord(ins, offset, receivePayload(apdu));
+        break;
+      case INS_ALLOCATE_IMAGE:
+        handleAllocateImage(apdu);
+        break;
+      case INS_READ_PROFILE:
+      case INS_READ_IMAGE:
+        requireAuthenticated();
+        readRecord(apdu, (byte) (ins - 0x10), offset, false);
+        break;
+      case INS_READ_RAW_PROFILE:
+      case INS_READ_RAW_IMAGE:
+        requireAuthenticated();
+        readRecord(apdu, (byte) (ins - 0x12), offset, true);
+        break;
+      case INS_GET_STATUS:
+        handleGetStatus(apdu, buf);
+        break;
+      case INS_GET_RSA_MODULUS:
+        handleGetRsaModulus(apdu, offset);
+        break;
+      case INS_GET_RSA_EXPONENT:
+        handleGetRsaExponent(apdu);
+        break;
+      case INS_SIGN_CHALLENGE:
+        handleSignChallenge(apdu);
+        break;
+      default:
+        ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
+    }
   }
 
-  private void require() {
-    if (!ready || !pin.isValidated())
-      ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+  private void validateP1P2(byte ins, short offset) {
+    boolean usesOffset =
+        ins == INS_WRITE_PROFILE
+            || ins == INS_WRITE_IMAGE
+            || ins == INS_READ_PROFILE
+            || ins == INS_READ_IMAGE
+            || ins == INS_READ_RAW_PROFILE
+            || ins == INS_READ_RAW_IMAGE
+            || ins == INS_GET_RSA_MODULUS;
+    if (!usesOffset && offset != 0) {
+      ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+    }
   }
 
-  private void metadata(byte type, short offset, short n) {
-    aad[0] = type;
-    Util.setShort(aad, (short) 1, offset);
-    Util.setShort(aad, (short) 3, n);
+  // ---------------------------------------------------------------------------
+  // Feature 1: PIN Management (SET / VERIFY / CHANGE)
+  // ---------------------------------------------------------------------------
+
+  private void handleSetPin(APDU apdu) {
+    if (ready) {
+      ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+    }
+    short len = receivePayload(apdu);
+    if (len < PIN_MIN_LEN || len > PIN_MAX_LEN) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    pin.update(input, (short) 0, (byte) len);
+    ready = true;
+    clearInputBuffer();
   }
 
-  private void write(byte type, short offset, short n) {
-    short limit = type == 0x30 ? (short) 512 : imageTarget;
-    short length = type == 0x30 ? infoLen : imageLen;
+  private void handleVerifyPin(APDU apdu) {
+    short len = receivePayload(apdu);
+    if (pin.getTriesRemaining() == 0) {
+      ISOException.throwIt(SW_PIN_BLOCKED);
+    }
+    if (!ready || len < PIN_MIN_LEN || len > PIN_MAX_LEN) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    if (!pin.check(input, (short) 0, (byte) len)) {
+      ISOException.throwIt((short) (SW_PIN_TRIES_PREFIX | pin.getTriesRemaining()));
+    }
+    clearInputBuffer();
+  }
+
+  private void handleChangePin(APDU apdu) {
+    short len = receivePayload(apdu);
+    if (len < (short) (1 + PIN_MIN_LEN + PIN_MIN_LEN)) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    byte oldLen = input[0];
+    short newLen = (short) (len - 1 - oldLen);
+    if (oldLen < PIN_MIN_LEN || oldLen > PIN_MAX_LEN || newLen < PIN_MIN_LEN || newLen > PIN_MAX_LEN) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    if (pin.getTriesRemaining() == 0) {
+      ISOException.throwIt(SW_PIN_BLOCKED);
+    }
+    if (!pin.check(input, (short) 1, oldLen)) {
+      ISOException.throwIt((short) (SW_PIN_TRIES_PREFIX | pin.getTriesRemaining()));
+    }
+    pin.update(input, (short) (1 + oldLen), (byte) newLen);
+    clearInputBuffer();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Feature 2: Encrypted Persistent Storage (AES-256-GCM)
+  // ---------------------------------------------------------------------------
+
+  /** Reserves only the exact EEPROM capacity needed for this employee's JPEG portrait. */
+  private void handleAllocateImage(APDU apdu) {
+    requireAuthenticated();
+    short len = receivePayload(apdu);
+    if (len != 2) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    short target = Util.getShort(input, (short) 0);
+    if (target < 1 || target > MAX_IMAGE_LEN) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    short capacity = (short) (((target + (CHUNK - 1)) / CHUNK) * RECORD);
+    if (image == null || image.length < capacity) {
+      image = new byte[capacity];
+      if (JCSystem.isObjectDeletionSupported()) {
+        JCSystem.requestObjectDeletion();
+      }
+    }
+    imageTarget = target;
+    imageLen = 0;
+  }
+
+  private void writeEncryptedRecord(byte type, short offset, short n) {
+    short limit = type == INS_WRITE_PROFILE ? MAX_PROFILE_LEN : imageTarget;
+    short length = type == INS_WRITE_PROFILE ? infoLen : imageLen;
     if (offset < 0
         || offset % CHUNK != 0
         || n < 1
         || n > CHUNK
         || offset + n > limit
-        || (offset != 0 && offset != length)) ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
-    metadata(type, offset, n);
+        || (offset != 0 && offset != length)) {
+      ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+    }
+
+    buildAad(type, offset, n);
     Util.arrayFillNonAtomic(input, n, (short) (CHUNK - n), (byte) 0);
-    random.generateData(record, (short) 0, (short) 12);
-    gcm.init(aes, Cipher.MODE_ENCRYPT, record, (short) 0, (short) 12);
-    gcm.updateAAD(aad, (short) 0, (short) 5);
-    gcm.doFinal(input, (short) 0, CHUNK, record, (short) 12);
-    gcm.retrieveTag(record, (short) 212, (short) 16);
-    byte[] dest = type == 0x30 ? info : image;
+
+    // Format: nonce[12] | ciphertext[200] | tag[16]
+    random.generateData(record, (short) 0, NONCE_LEN);
+    gcm.init(aes, Cipher.MODE_ENCRYPT, record, (short) 0, NONCE_LEN);
+    gcm.updateAAD(aad, (short) 0, AAD_LEN);
+    gcm.doFinal(input, (short) 0, CHUNK, record, NONCE_LEN);
+    gcm.retrieveTag(record, (short) (NONCE_LEN + CHUNK), TAG_LEN);
+
+    byte[] dest = type == INS_WRITE_PROFILE ? info : image;
+    short recordOffset = (short) ((offset / CHUNK) * RECORD);
+
     JCSystem.beginTransaction();
-    Util.arrayCopy(record, (short) 0, dest, (short) ((offset / CHUNK) * RECORD), RECORD);
-    if (type == 0x30) infoLen = (short) (offset + n);
-    else imageLen = (short) (offset + n);
+    Util.arrayCopy(record, (short) 0, dest, recordOffset, RECORD);
+    if (type == INS_WRITE_PROFILE) {
+      infoLen = (short) (offset + n);
+    } else {
+      imageLen = (short) (offset + n);
+    }
     JCSystem.commitTransaction();
-    Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
+
+    clearInputBuffer();
   }
 
-  private void read(APDU a, byte type, short offset, boolean raw) {
-    short length = type == 0x30 ? infoLen : imageLen;
-    if (offset < 0 || offset >= length || offset % CHUNK != 0)
+  private void readRecord(APDU apdu, byte type, short offset, boolean raw) {
+    short length = type == INS_WRITE_PROFILE ? infoLen : imageLen;
+    if (offset < 0 || offset >= length || offset % CHUNK != 0) {
       ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
+    }
     short n = (short) (length - offset);
-    if (n > CHUNK) n = CHUNK;
-    byte[] src = type == 0x30 ? info : image;
+    if (n > CHUNK) {
+      n = CHUNK;
+    }
+
+    byte[] src = type == INS_WRITE_PROFILE ? info : image;
     Util.arrayCopyNonAtomic(src, (short) ((offset / CHUNK) * RECORD), record, (short) 0, RECORD);
+
     if (raw) {
-      a.setOutgoing();
-      a.setOutgoingLength(RECORD);
-      a.sendBytesLong(record, (short) 0, RECORD);
+      sendLong(apdu, record, (short) 0, RECORD);
       return;
     }
-    metadata(type, offset, n);
-    gcm.init(aes, Cipher.MODE_DECRYPT, record, (short) 0, (short) 12);
-    gcm.updateAAD(aad, (short) 0, (short) 5);
-    gcm.doFinal(record, (short) 12, CHUNK, input, (short) 0);
-    if (!gcm.verifyTag(record, (short) 212, (short) 16, (short) 16)) {
-      Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
+
+    buildAad(type, offset, n);
+    gcm.init(aes, Cipher.MODE_DECRYPT, record, (short) 0, NONCE_LEN);
+    gcm.updateAAD(aad, (short) 0, AAD_LEN);
+    gcm.doFinal(record, NONCE_LEN, CHUNK, input, (short) 0);
+    if (!gcm.verifyTag(record, (short) (NONCE_LEN + CHUNK), TAG_LEN, TAG_LEN)) {
+      clearInputBuffer();
       ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
     }
-    // The final outgoing bytes must remain intact until process() returns.
-    Util.arrayCopyNonAtomic(input, (short) 0, a.getBuffer(), (short) 0, n);
-    Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
-    a.setOutgoingAndSend((short) 0, n);
+
+    // Final outgoing bytes must remain intact in APDU buffer until process() returns.
+    Util.arrayCopyNonAtomic(input, (short) 0, apdu.getBuffer(), (short) 0, n);
+    clearInputBuffer();
+    apdu.setOutgoingAndSend((short) 0, n);
   }
 
-  public void process(APDU a) {
-    if (selectingApplet()) return;
-    byte[] b = a.getBuffer();
-    if (b[0] != (byte) 0x80) ISOException.throwIt(ISO7816.SW_CLA_NOT_SUPPORTED);
-    byte ins = b[1];
-    short offset = Util.getShort(b, (short) 2), n;
-    if (ins != 0x30
-        && ins != 0x31
-        && ins != 0x40
-        && ins != 0x41
-        && ins != 0x42
-        && ins != 0x43
-        && ins != 0x60
-        && offset != 0) ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
-    switch (ins) {
-      case 0x10:
-        if (ready) ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
-        n = receive(a);
-        if (n < 4 || n > 8) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        pin.update(input, (short) 0, (byte) n);
-        ready = true;
-        Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
-        break;
-      case 0x20:
-        n = receive(a);
-        if (pin.getTriesRemaining() == 0) ISOException.throwIt((short) 0x6983);
-        if (!ready || n < 4 || n > 8) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        if (!pin.check(input, (short) 0, (byte) n))
-          ISOException.throwIt((short) (0x63C0 | pin.getTriesRemaining()));
-        Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
-        break;
-      case 0x21:
-        n = receive(a);
-        if (n < 9) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        byte old = input[0];
-        short fresh = (short) (n - 1 - old);
-        if (old < 4 || old > 8 || fresh < 4 || fresh > 8)
-          ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        if (pin.getTriesRemaining() == 0) ISOException.throwIt((short) 0x6983);
-        if (!pin.check(input, (short) 1, old))
-          ISOException.throwIt((short) (0x63C0 | pin.getTriesRemaining()));
-        pin.update(input, (short) (1 + old), (byte) fresh);
-        Util.arrayFillNonAtomic(input, (short) 0, (short) 240, (byte) 0);
-        break;
-      case 0x30:
-      case 0x31:
-        require();
-        write(ins, offset, receive(a));
-        break;
-      case 0x32: // Reserve only the storage needed for this JPEG, not 12 KB for every employee.
-        require();
-        n = receive(a);
-        if (n != 2) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        short target = Util.getShort(input, (short) 0);
-        if (target < 1 || target > 12288) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        short capacity = (short) (((target + 199) / CHUNK) * RECORD);
-        if (image == null || image.length < capacity) {
-          image = new byte[capacity];
-          if (JCSystem.isObjectDeletionSupported()) JCSystem.requestObjectDeletion();
-        }
-        imageTarget = target;
-        imageLen = 0;
-        break;
-      case 0x40:
-      case 0x41:
-        require();
-        read(a, (byte) (ins - 0x10), offset, false);
-        break;
-      case 0x42:
-      case 0x43:
-        require();
-        read(a, (byte) (ins - 0x12), offset, true);
-        break;
-      case 0x50:
-        b[0] = (byte) (ready ? 1 : 0);
-        b[1] = pin.getTriesRemaining();
-        b[2] = (byte) (pin.isValidated() ? 1 : 0);
-        Util.setShort(b, (short) 3, infoLen);
-        Util.setShort(b, (short) 5, imageLen);
-        b[7] = 2;
-        a.setOutgoingAndSend((short) 0, (short) 8);
-        break;
-      case 0x60:
-        n = ((RSAPublicKey) rsa.getPublic()).getModulus(output, (short) 0);
-        if (offset < 0 || offset >= n) ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
-        n = (short) (n - offset);
-        if (n > 220) n = 220;
-        a.setOutgoing();
-        a.setOutgoingLength(n);
-        a.sendBytesLong(output, offset, n);
-        break;
-      case 0x61:
-        n = ((RSAPublicKey) rsa.getPublic()).getExponent(output, (short) 0);
-        a.setOutgoing();
-        a.setOutgoingLength(n);
-        a.sendBytesLong(output, (short) 0, n);
-        break;
-      case 0x62:
-        if (!ready) ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
-        n = receive(a);
-        if (n != 32) ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
-        signer.init(rsa.getPrivate(), Signature.MODE_SIGN);
-        n = signer.sign(input, (short) 0, n, output, (short) 0);
-        a.setOutgoing();
-        a.setOutgoingLength(n);
-        a.sendBytesLong(output, (short) 0, n);
-        break;
-      default:
-        ISOException.throwIt(ISO7816.SW_INS_NOT_SUPPORTED);
+  private void buildAad(byte type, short offset, short n) {
+    aad[0] = type;
+    Util.setShort(aad, (short) 1, offset);
+    Util.setShort(aad, (short) 3, n);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Feature 3: Card Status & RSA-2048 Challenge-Response
+  // ---------------------------------------------------------------------------
+
+  private void handleGetStatus(APDU apdu, byte[] buf) {
+    buf[0] = (byte) (ready ? 1 : 0);
+    buf[1] = pin.getTriesRemaining();
+    buf[2] = (byte) (pin.isValidated() ? 1 : 0);
+    Util.setShort(buf, (short) 3, infoLen);
+    Util.setShort(buf, (short) 5, imageLen);
+    buf[7] = CRYPTO_VERSION;
+    apdu.setOutgoingAndSend((short) 0, (short) 8);
+  }
+
+  private void handleGetRsaModulus(APDU apdu, short offset) {
+    short total = ((RSAPublicKey) rsa.getPublic()).getModulus(output, (short) 0);
+    if (offset < 0 || offset >= total) {
+      ISOException.throwIt(ISO7816.SW_INCORRECT_P1P2);
     }
+    short len = (short) (total - offset);
+    if (len > RSA_CHUNK_MAX) {
+      len = RSA_CHUNK_MAX;
+    }
+    sendLong(apdu, output, offset, len);
+  }
+
+  private void handleGetRsaExponent(APDU apdu) {
+    short len = ((RSAPublicKey) rsa.getPublic()).getExponent(output, (short) 0);
+    sendLong(apdu, output, (short) 0, len);
+  }
+
+  private void handleSignChallenge(APDU apdu) {
+    if (!ready) {
+      ISOException.throwIt(ISO7816.SW_CONDITIONS_NOT_SATISFIED);
+    }
+    short len = receivePayload(apdu);
+    if (len != CHALLENGE_LEN) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    signer.init(rsa.getPrivate(), Signature.MODE_SIGN);
+    short sigLen = signer.sign(input, (short) 0, len, output, (short) 0);
+    sendLong(apdu, output, (short) 0, sigLen);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Low-level APDU & security helpers
+  // ---------------------------------------------------------------------------
+
+  private short receivePayload(APDU apdu) {
+    short received = apdu.setIncomingAndReceive();
+    short total = apdu.getIncomingLength();
+    short copied = 0;
+    if (total > INPUT_BUF_LEN) {
+      ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+    }
+    while (copied < total) {
+      if (received <= 0 || received > total - copied) {
+        ISOException.throwIt(ISO7816.SW_WRONG_LENGTH);
+      }
+      Util.arrayCopyNonAtomic(apdu.getBuffer(), apdu.getOffsetCdata(), input, copied, received);
+      copied += received;
+      if (copied < total) {
+        received = apdu.receiveBytes(apdu.getOffsetCdata());
+      }
+    }
+    return total;
+  }
+
+  private void requireAuthenticated() {
+    if (!ready || !pin.isValidated()) {
+      ISOException.throwIt(ISO7816.SW_SECURITY_STATUS_NOT_SATISFIED);
+    }
+  }
+
+  private void clearInputBuffer() {
+    Util.arrayFillNonAtomic(input, (short) 0, INPUT_BUF_LEN, (byte) 0);
+  }
+
+  private static void sendLong(APDU apdu, byte[] data, short offset, short len) {
+    apdu.setOutgoing();
+    apdu.setOutgoingLength(len);
+    apdu.sendBytesLong(data, offset, len);
   }
 }

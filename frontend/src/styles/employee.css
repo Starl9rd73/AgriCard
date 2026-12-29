@@ -1,0 +1,249 @@
+/* Personal app */
+.employee-shell {
+  max-width: 600px;
+  min-height: 100vh;
+  margin: auto;
+  background: #f7f9f5;
+  box-shadow: 0 0 80px #23412b07;
+}
+.employee-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #fff;
+  padding: 20px 25px;
+  border-bottom: 1px solid var(--line);
+}
+.employee-header .brand {
+  font-size: 21px;
+}
+.employee-header .brand-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+}
+.employee-main {
+  padding: 27px 24px 105px;
+}
+.employee-greeting h1 {
+  font-size: 29px;
+  line-height: 1.55;
+  letter-spacing: -1px;
+}
+.employee-greeting .eyebrow {
+  font-size: 8px;
+}
+.employee-greeting .muted {
+  font-size: 10px;
+  margin-top: 9px;
+}
+.leaf-wave {
+  color: #83a65c;
+}
+.employee-hero {
+  background: #e8f0df;
+  border: 1px solid #dce8d2;
+  border-radius: 15px;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin: 25px 0;
+}
+.employee-hero > div {
+  flex: 1;
+}
+.employee-hero .eyebrow {
+  font-size: 8px;
+  color: #6e855e;
+}
+.employee-hero h2 {
+  font-size: 20px;
+  letter-spacing: -0.6px;
+}
+.employee-hero p {
+  font-size: 10px;
+  color: #6c7d61;
+  margin: 10px 0 15px;
+}
+.employee-hero > svg {
+  color: #789b5b;
+  stroke-width: 1;
+  width: 75px;
+}
+.employee-hero .btn {
+  font-size: 10px;
+  padding: 10px 13px;
+  min-height: 38px;
+}
+.employee-main .panel {
+  margin-bottom: 17px;
+  padding: 20px;
+}
+.employee-help {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.employee-help > svg {
+  color: #6b8b58;
+}
+.employee-help h3 {
+  font-size: 11px;
+}
+.employee-help p {
+  font-size: 10px;
+  color: #82917b;
+  margin-top: 6px;
+}
+.steps {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 24px 0;
+}
+.steps > div {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+.steps > div:after {
+  content: "";
+  position: absolute;
+  height: 1px;
+  background: #e3eadd;
+  width: 70%;
+  top: 14px;
+  left: 65%;
+}
+.steps > div:last-child:after {
+  display: none;
+}
+.steps span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: #f0f3ec;
+  color: #92a087;
+  font-size: 10px;
+}
+.steps small {
+  font-size: 8px;
+  margin-top: 9px;
+}
+.steps .done span {
+  background: var(--green);
+  color: white;
+}
+.employee-area {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.employee-area > div {
+  flex: 1;
+}
+.employee-area strong {
+  font-size: 12px;
+}
+.employee-area small {
+  display: block;
+  font-size: 9px;
+  margin-top: 3px;
+}
+.employee-area > svg {
+  color: #91a286;
+}
+.bottom-nav {
+  position: fixed;
+  bottom: 0;
+  width: min(600px, 100%);
+  display: flex;
+  background: #fffffff2;
+  backdrop-filter: blur(10px);
+  border-top: 1px solid var(--line);
+  z-index: 30;
+  padding: 12px 20px max(15px, env(safe-area-inset-bottom));
+  justify-content: space-around;
+}
+.bottom-nav button {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  border: 0;
+  background: none;
+  color: #9aa493;
+  font-size: 9px;
+  min-width: 80px;
+}
+.bottom-nav button.active {
+  color: var(--green);
+}
+.personal-card {
+  position: relative;
+  overflow: hidden;
+  border-radius: 18px;
+  background: linear-gradient(130deg, #174d2e, #307148);
+  padding: 25px;
+  color: white;
+  text-align: center;
+  margin: 28px 0;
+}
+.personal-card .card-brand {
+  margin-bottom: 25px;
+}
+.personal-card > img {
+  display: block;
+  width: 88px;
+  height: 110px;
+  object-fit: cover;
+  border: 3px solid #ffffff30;
+  border-radius: 10px;
+  margin: 0 auto 18px;
+}
+.personal-card > span {
+  font-size: 8px;
+  letter-spacing: 2px;
+  color: #c2d6c2;
+}
+.personal-card h2 {
+  margin: 10px 0;
+}
+.personal-card p {
+  font-size: 11px;
+  letter-spacing: 1px;
+  color: #c0d4bc;
+}
+.personal-card footer {
+  font-size: 8px;
+  letter-spacing: 1.6px;
+  margin-top: 25px;
+  color: #9ebf9c;
+}
+.photo-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 13px;
+  padding: 20px;
+  border: 1px dashed #c7d5bf;
+  border-radius: 10px;
+  background: #fafcf7;
+  color: #96ae86;
+}
+.photo-upload img {
+  width: 80px;
+  height: 100px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.photo-upload small {
+  font-size: 9px;
+  text-align: center;
+}

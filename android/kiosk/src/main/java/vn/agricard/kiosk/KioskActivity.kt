@@ -2,101 +2,107 @@ package vn.agricard.kiosk
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
-import android.text.InputFilter
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.WindowManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
-import android.widget.CheckBox
-import android.widget.LinearLayout
-import org.json.JSONObject
+import vn.agricard.kiosk.service.DeviceCommandRequest
+import vn.agricard.kiosk.service.IdleSessionController
+import vn.agricard.kiosk.service.KioskPage
+import vn.agricard.kiosk.service.KioskServerConfig
+import vn.agricard.kiosk.service.KioskService
+import vn.agricard.kiosk.service.KioskSessionState
+import vn.agricard.kiosk.service.NavigationStack
+import vn.agricard.kiosk.service.PendingCommand
+import vn.agricard.kiosk.ui.HistoryPagesView
+import vn.agricard.kiosk.ui.KioskDashboardCallbacks
+import vn.agricard.kiosk.ui.KioskFormViews
+import vn.agricard.kiosk.ui.KioskShellView
+import vn.agricard.kiosk.ui.KioskUi
 import vn.agricard.mobile.ApiClient
 import vn.agricard.mobile.ApiFailure
+import vn.agricard.mobile.model.FarmDevice
+import vn.agricard.mobile.model.KioskCardOption
 import java.util.concurrent.Executors
 
-internal enum class Page { AREAS, AREA, HISTORY, LOGS, CARDS, VERIFY, PIN, TIMER, AUTO }
+/**
+ * Thin Android Activity coordinator for the Farm Gate Kiosk app.
+ *
+ * <p>Delegates networking to {@link KioskService}, state/navigation to {@link KioskSessionState}
+ * and {@link NavigationStack}, inactivity enforcement to {@link IdleSessionController}, and all
+ * rendering to typed UI view classes.
+ */
+class KioskActivity : Activity(), KioskDashboardCallbacks {
 
-private data class PendingCommand(val id: Long, val areaId: Long, val deviceName: String, val label: String)
-
-class KioskActivity : Activity() {
     private lateinit var ui: KioskUi
-    private lateinit var screen: Dashboard
-    private lateinit var api: ApiClient
+    private lateinit var service: KioskService
+    private lateinit var shell: KioskShellView
+    private lateinit var forms: KioskFormViews
+    private lateinit var historyViews: HistoryPagesView
+    private lateinit var idleController: IdleSessionController
+
+    private val session = KioskSessionState()
+    private val nav = NavigationStack()
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+
     private var active = false
     private var busy = false
     private var refreshing = false
     private var refreshFailed = false
-    private var pendingCommand: PendingCommand? = null
-    private val refreshCommand = Runnable { refresh() }
-    private var loadedAreas = false
-    private var name: String? = null
-    private var areas = emptyList<JSONObject>()
-    private var areaId: Long? = null
-    private val area get() = areas.find { it.getLong("id") == areaId }
-    private var deviceId: Long? = null
-    private val device get() = area?.getJSONArray("devices")?.rows()?.find { it.getLong("id") == deviceId }
-    private var card: JSONObject? = null
-    private val trail = mutableListOf(Page.AREAS)
-    private val page get() = trail.last()
-    private var generation = 0
-    private var listRows = emptyList<JSONObject>()
-    private var listLoaded = false
-    private var metric = "SOIL"
-    private var limit = 25
+    private var routeGeneration = 0
     private var systemBack: OnBackInvokedCallback? = null
-    private var dialog: AlertDialog? = null
-    private var idleWarning = false
-    private var lastInput = 0L
-    private var lastTouch = 0L
 
-    override fun onCreate(state: Bundle?) {
-        super.onCreate(state)
+    private var pendingCommand: PendingCommand? = null
+    private val refreshCommand = Runnable { refreshAreas() }
+    private val pollAreas = object : Runnable {
+        override fun run() {
+            if (!active) return
+            refreshAreas()
+            main.postDelayed(this, POLL_INTERVAL_MS)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+
+        val serverConfig = KioskServerConfig(this, getPreferences(0))
         ui = KioskUi(this)
-        val deployedServer = dataDir.resolve("kiosk-server")
-        val server = if (deployedServer.isFile) deployedServer.readText().trim()
-            else getPreferences(0).getString("server", null)
-        api = ApiClient(server?.takeIf { it.isNotBlank() } ?: "http://10.0.2.2:8180")
-        screen = Dashboard(this, ui)
-        enter()
-        if (!networkAllowed()) requestNetwork()
-    }
+        service = KioskService(serverConfig.resolveServerUrl())
+        shell = KioskShellView(this, ui, this)
+        forms = KioskFormViews(this, ui, shell)
+        historyViews = HistoryPagesView(ui)
+        idleController = IdleSessionController(
+            activity = this,
+            main = main,
+            io = io,
+            service = service,
+            isActive = { active },
+            isSignedIn = { session.isSignedIn },
+            onTouchError = ::handleFailure,
+            onTimeoutLogout = ::onLogout
+        )
 
-    private fun networkAllowed() = Build.VERSION.SDK_INT < 37 ||
-        checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
-
-    private fun requestNetwork() {
-        if (Build.VERSION.SDK_INT >= 37) requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), 1)
-    }
-
-    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
-        super.onRequestPermissionsResult(code, permissions, results)
-        if (code != 1) return
-        if (networkAllowed()) {
-            refresh()
-            if (page in listOf(Page.CARDS, Page.HISTORY, Page.LOGS) && !listLoaded) loadList()
-        } else screen.message("Cho phép AgriCard Kiosk truy cập mạng nội bộ để kết nối máy chủ.", true)
+        enterCurrentPage()
+        if (!networkAllowed()) requestNetworkPermission()
     }
 
     override fun onStart() {
         super.onStart()
         active = true
-        main.post(poll)
+        main.post(pollAreas)
     }
 
     override fun onStop() {
         active = false
-        main.removeCallbacks(poll)
+        main.removeCallbacks(pollAreas)
         resetSession()
         super.onStop()
     }
@@ -107,340 +113,379 @@ class KioskActivity : Activity() {
         super.onDestroy()
     }
 
-    private val poll = object : Runnable {
-        override fun run() {
-            if (!active) return
-            refresh()
-            main.postDelayed(this, 8000)
+    // -------------------------------------------------------------------------
+    // Permissions & user input tracking
+    // -------------------------------------------------------------------------
+
+    private fun networkAllowed(): Boolean =
+        Build.VERSION.SDK_INT < 37
+            || checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    private fun requestNetworkPermission() {
+        if (Build.VERSION.SDK_INT >= 37) {
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK), REQ_LOCAL_NETWORK)
         }
     }
 
-    // Polls only read data. Only a real user interaction renews the server session.
+    override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
+        super.onRequestPermissionsResult(code, permissions, results)
+        if (code != REQ_LOCAL_NETWORK) return
+        if (networkAllowed()) {
+            refreshAreas()
+            if (isListPage(nav.current) && !session.listLoaded) {
+                loadCurrentList()
+            }
+        } else {
+            shell.showMessage("Cho phép AgriCard Kiosk truy cập mạng nội bộ để kết nối máy chủ.", error = true)
+        }
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) interacted()
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            idleController.onUserInteraction()
+        }
         return super.dispatchTouchEvent(event)
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN) interacted()
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            idleController.onUserInteraction()
+        }
         return super.dispatchKeyEvent(event)
-    }
-
-    private fun interacted() {
-        if (name == null || idleWarning || !active) return
-        lastInput = SystemClock.elapsedRealtime()
-        main.removeCallbacks(warn)
-        main.removeCallbacks(expire)
-        main.postDelayed(warn, 120_000)
-        main.postDelayed(expire, 135_000)
-        main.removeCallbacks(touch)
-        main.postDelayed(touch, (lastTouch + 5000 - lastInput).coerceAtLeast(0))
-    }
-
-    private val touch = Runnable {
-        lastTouch = SystemClock.elapsedRealtime()
-        val client = api
-        if (client.token.isNotEmpty()) io.execute {
-            try {
-                client.call("/kiosk/touch", JSONObject())
-            } catch (e: ApiFailure) {
-                main.post { if (client === api && active) failure(e) }
-            } catch (_: java.io.IOException) {
-                // Local idle expiry still applies while disconnected.
-            }
-        }
-    }
-    private val warn = Runnable {
-        idleWarning = true
-        val warning = AlertDialog.Builder(this).setTitle("Bạn vẫn đang sử dụng kiosk?")
-            .setMessage("Phiên sẽ kết thúc sau 15 giây.")
-            .setPositiveButton("Tiếp tục") { _, _ -> idleWarning = false; interacted() }
-            .setNegativeButton("Hoàn tất") { _, _ -> logout() }
-            .setCancelable(false).create()
-        dialog = warning
-        warning.setOnDismissListener { if (dialog === warning) dialog = null }
-        warning.show()
-    }
-    private val expire = Runnable { logout() }
-
-    private fun home() {
-        trail.clear()
-        trail.add(Page.AREAS)
-        areaId = null
-        deviceId = null
-        card = null
-        screen.clearOffsets()
-        enter()
-    }
-
-    private fun resetSession() {
-        val previous = api
-        api = ApiClient(previous.server)
-        name = null
-        areas = emptyList()
-        loadedAreas = false
-        refreshing = false
-        refreshFailed = false
-        idleWarning = false
-        main.removeCallbacks(touch)
-        main.removeCallbacks(warn)
-        main.removeCallbacks(expire)
-        dialog?.dismiss()
-        home()
-        if (previous.token.isNotEmpty()) revoke(previous)
-    }
-
-    private fun revoke(client: ApiClient) {
-        // A login can finish after the Activity and its request executor have closed.
-        Thread { runCatching { client.call("/auth/logout", JSONObject()) } }.start()
-    }
-
-    internal fun logout() {
-        resetSession()
-        refresh()
-    }
-
-    private fun failure(e: Throwable) {
-        if (name != null && e is ApiFailure && e.status in listOf(401, 403)) logout()
-        screen.message(if (e is ApiFailure) e.message.orEmpty()
-            else "Không kết nối được máy chủ. Kiểm tra mạng và địa chỉ máy chủ.", true)
-    }
-
-    private fun <T> action(work: (ApiClient) -> T, discarded: (T) -> Unit = {}, done: (T) -> Unit) {
-        if (busy || !active) return
-        if (!networkAllowed()) { requestNetwork(); return }
-        val client = api
-        val route = generation
-        busy = true
-        screen.message("Đang xử lý…")
-        io.execute {
-            val result = runCatching { work(client) }
-            main.post {
-                if (client !== api || route != generation || !active) {
-                    result.onSuccess(discarded)
-                    return@post
-                }
-                busy = false
-                screen.message()
-                result.onSuccess(done).onFailure(::failure)
-            }
-        }
-    }
-
-    private fun refresh() {
-        if (!active || refreshing || busy || !networkAllowed()) return
-        refreshing = true
-        val client = api
-        val pending = pendingCommand
-        val path = if (name == null) "/public/areas" else "/kiosk/areas"
-        io.execute {
-            val result = runCatching {
-                // Read the receipt first so the device snapshot includes any confirmed change.
-                val status = pending?.let { command ->
-                    client.callArray("/kiosk/logs/${command.areaId}").rows()
-                        .find { it.getLong("id") == command.id }?.getString("status")
-                }
-                status to client.callArray(path).rows()
-            }
-            main.post {
-                if (client !== api || !active) return@post
-                refreshing = false
-                result.onSuccess { (status, fresh) ->
-                    areas = fresh
-                    loadedAreas = true
-                    if (refreshFailed && !busy) screen.message()
-                    refreshFailed = false
-                    when {
-                        areaId != null && area == null -> home()
-                        page in listOf(Page.TIMER, Page.AUTO) && !canIrrigate() -> back()
-                        page == Page.AREAS || page == Page.AREA -> {
-                            paint(true)
-                            if (pending != null && pending === pendingCommand) showReceipt(pending, status)
-                        }
-                    }
-                }.onFailure {
-                    refreshFailed = true
-                    failure(it)
-                }
-            }
-        }
-    }
-
-    private fun canIrrigate(): Boolean {
-        val permission = if (page == Page.AUTO) "AUTO" else "PUMP"
-        return name != null && device?.optBoolean("online") == true &&
-            area?.optJSONArray("permissions")?.rows()?.any { it.optString("action") == permission } == true
-    }
-
-    private fun go(next: Page) {
-        trail.add(next)
-        enter()
-    }
-
-    internal fun back() {
-        if (trail.size < 2) return
-        trail.removeAt(trail.lastIndex)
-        if (page == Page.AREAS) areaId = null
-        if (page != Page.VERIFY) card = null
-        if (page == Page.AREA) deviceId = null
-        enter(returning = true)
     }
 
     @Deprecated("Legacy Android back dispatch")
     @Suppress("DEPRECATION")
     override fun onBackPressed() {
-        if (trail.size > 1) back() else super.onBackPressed()
+        if (nav.canGoBack) onNavigateBack() else super.onBackPressed()
     }
 
-    private fun enter(returning: Boolean = false) {
-        generation++
+    // -------------------------------------------------------------------------
+    // KioskDashboardCallbacks implementation
+    // -------------------------------------------------------------------------
+
+    override fun onConnectCard() = navigateTo(KioskPage.CARDS)
+
+    override fun onLogout() {
+        resetSession()
+        refreshAreas()
+    }
+
+    override fun onChangePin() {
+        if (session.isSignedIn) navigateTo(KioskPage.PIN)
+    }
+
+    override fun onNavigateBack() {
+        if (!nav.pop()) return
+        if (nav.current == KioskPage.AREAS) session.selectedAreaId = null
+        if (nav.current != KioskPage.VERIFY) session.selectedCard = null
+        if (nav.current == KioskPage.AREA) session.selectedDeviceId = null
+        enterCurrentPage(returning = true)
+    }
+
+    override fun onOpenArea(areaId: Long) {
+        if (session.areas.none { it.id == areaId }) return
+        session.selectedAreaId = areaId
+        navigateTo(KioskPage.AREA)
+    }
+
+    override fun onOpenSensorHistory() {
+        session.selectedMetric = KioskSessionState.DEFAULT_METRIC
+        navigateTo(KioskPage.HISTORY)
+    }
+
+    override fun onOpenActionLogs() {
+        if (session.isSignedIn) navigateTo(KioskPage.LOGS)
+    }
+
+    override fun onToggleDevice(device: FarmDevice) {
+        val action = if (device.stateOn) "OFF" else "ON"
+        submitDeviceCommand(device, DeviceCommandRequest(device.id, action))
+    }
+
+    override fun onOpenIrrigation(device: FarmDevice, autoMode: Boolean) {
+        session.selectedDeviceId = device.id
+        navigateTo(if (autoMode) KioskPage.AUTO else KioskPage.TIMER)
+    }
+
+    // -------------------------------------------------------------------------
+    // Navigation & rendering
+    // -------------------------------------------------------------------------
+
+    private fun navigateTo(page: KioskPage) {
+        nav.push(page)
+        enterCurrentPage()
+    }
+
+    private fun goHome() {
+        nav.resetToRoot()
+        session.clearSelectionForHome()
+        shell.clearScrollOffsets()
+        enterCurrentPage()
+    }
+
+    private fun enterCurrentPage(returning: Boolean = false) {
+        routeGeneration++
         clearCommandFeedback()
         busy = false
-        limit = 25
-        listRows = emptyList()
-        listLoaded = false
-        if (Build.VERSION.SDK_INT >= 33) {
-            systemBack?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
-            systemBack = if (trail.size > 1) OnBackInvokedCallback { back() } else null
-            systemBack?.let { onBackInvokedDispatcher.registerOnBackInvokedCallback(
-                OnBackInvokedDispatcher.PRIORITY_DEFAULT, it) }
-        }
-        screen.enter(page, name != null, returning)
+        session.clearPageList()
+        registerBackCallback()
+        shell.enterPage(nav.current, session.isSignedIn, returning)
         paint()
-        if (page in listOf(Page.CARDS, Page.HISTORY, Page.LOGS)) loadList()
-    }
-
-    private fun loadList() {
-        val path = when (page) {
-            Page.CARDS -> "/kiosk/cards"
-            Page.HISTORY -> (if (name == null) "/public/readings/" else "/kiosk/readings/") + areaId
-            Page.LOGS -> "/kiosk/logs/$areaId"
-            else -> return
-        }
-        action({ it.callArray(path).rows() }) {
-            listRows = it
-            listLoaded = true
-            paint(true)
+        if (isListPage(nav.current)) {
+            loadCurrentList()
         }
     }
 
-    private fun paint(preserve: Boolean = false) = screen.body(preserve) { p ->
-        when (page) {
-            Page.AREAS -> screen.areas(p, areas, name, !loadedAreas)
-            Page.AREA -> area?.let { screen.detail(p, it, name != null) }
-            Page.PIN -> pinPage(p)
-            Page.VERIFY -> card?.let { verifyPage(p, it) }
-            Page.AUTO, Page.TIMER -> device?.let { irrigationPage(p, it, page == Page.AUTO) }
-            Page.CARDS, Page.LOGS, Page.HISTORY -> listPage(p)
+    private fun registerBackCallback() {
+        if (Build.VERSION.SDK_INT < 33) return
+        systemBack?.let { onBackInvokedDispatcher.unregisterOnBackInvokedCallback(it) }
+        systemBack = if (nav.canGoBack) OnBackInvokedCallback { onNavigateBack() } else null
+        systemBack?.let {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(
+                OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                it
+            )
         }
     }
 
-    private fun listPage(p: LinearLayout) {
-        val title = when (page) {
-            Page.CARDS -> "Chọn thẻ ảo"
-            Page.LOGS -> "Lịch sử thao tác"
-            else -> "Lịch sử cảm biến"
-        }
-        screen.title(p, title, if (page == Page.CARDS) "Chọn thẻ để xác thực bằng PIN."
-            else area?.optString("name").orEmpty())
-        if (listLoaded) {
-            when (page) {
-                Page.CARDS -> {
-                    if (listRows.isEmpty()) ui.add(p, ui.text("Chưa có thẻ hoạt động."))
-                    for (option in listRows) {
-                        val row = ui.row()
-                        ui.clickable(row, ui.surface, 12, ui.border) { card = option; go(Page.VERIFY) }
-                        ui.pad(row, 16, 12)
-                        row.addView(ui.icon(R.drawable.k_card, ui.primary))
-                        val labels = ui.column()
-                        ui.add(labels, ui.text(option.getString("full_name"), 17, ui.ink, true))
-                        ui.add(labels, ui.text(option.getString("serial"), 14, ui.muted))
-                        ui.grow(row, labels, 14, 8)
-                        row.addView(ui.icon(R.drawable.k_next, ui.muted, 18))
-                        ui.add(p, row, 8)
+    private fun paint(preserveScroll: Boolean = false) {
+        shell.renderBody(preserveScroll) { container ->
+            when (nav.current) {
+                KioskPage.AREAS -> shell.renderAreasOverview(
+                    container,
+                    session.areas,
+                    session.employeeName,
+                    loading = !session.loadedAreas
+                )
+                KioskPage.AREA -> session.currentArea?.let {
+                    shell.renderAreaDetail(container, it, session.isSignedIn)
+                }
+                KioskPage.CARDS -> forms.renderCardPicker(
+                    container = container,
+                    cards = session.cardOptions,
+                    loaded = session.listLoaded,
+                    onSelectCard = { card ->
+                        session.selectedCard = card
+                        navigateTo(KioskPage.VERIFY)
+                    },
+                    onRefresh = ::loadCurrentList
+                )
+                KioskPage.VERIFY -> session.selectedCard?.let { card ->
+                    forms.renderVerifyPin(container, card) { pin -> submitCardLogin(card, pin) }
+                }
+                KioskPage.PIN -> forms.renderChangePin(container, session.employeeName.orEmpty(), ::submitPinChange)
+                KioskPage.AUTO, KioskPage.TIMER -> session.currentDevice?.let { device ->
+                    forms.renderIrrigationForm(
+                        container = container,
+                        areaName = session.currentArea?.name.orEmpty(),
+                        device = device,
+                        autoMode = nav.current == KioskPage.AUTO
+                    ) { command -> submitDeviceCommand(device, command) }
+                }
+                KioskPage.HISTORY -> {
+                    shell.renderTitle(container, "Lịch sử cảm biến", session.currentArea?.name.orEmpty())
+                    if (session.listLoaded) {
+                        historyViews.renderReadings(
+                            container = container,
+                            allReadings = session.readings,
+                            selectedMetric = session.selectedMetric,
+                            limit = session.listLimit,
+                            onSelectMetric = { nextMetric ->
+                                session.selectedMetric = nextMetric
+                                session.listLimit = KioskSessionState.PAGE_SIZE
+                                paint()
+                            },
+                            onLoadMore = ::loadMoreRows
+                        )
                     }
+                    ui.add(container, ui.button("Làm mới", onClick = ::loadCurrentList))
                 }
-                Page.HISTORY -> HistoryPages(ui).readings(p, listRows, metric, limit,
-                    { metric = it; limit = 25; paint() }, ::more)
-                Page.LOGS -> HistoryPages(ui).logs(p, listRows, limit, ::more)
-                else -> Unit
+                KioskPage.LOGS -> {
+                    shell.renderTitle(container, "Lịch sử thao tác", session.currentArea?.name.orEmpty())
+                    if (session.listLoaded) {
+                        historyViews.renderLogs(
+                            container = container,
+                            entries = session.actionLogs,
+                            limit = session.listLimit,
+                            onLoadMore = ::loadMoreRows
+                        )
+                    }
+                    ui.add(container, ui.button("Làm mới", onClick = ::loadCurrentList))
+                }
             }
         }
-        ui.add(p, ui.button("Làm mới", onClick = ::loadList))
     }
 
-    private fun more() {
-        limit += 25
-        paint(true)
+    private fun loadMoreRows() {
+        session.listLimit += KioskSessionState.PAGE_SIZE
+        paint(preserveScroll = true)
     }
 
-    internal fun openArea(id: Long) {
-        if (areas.none { it.getLong("id") == id }) return
-        areaId = id
-        go(Page.AREA)
-    }
-    internal fun connect() = go(Page.CARDS)
-    internal fun changePin() { if (name != null) go(Page.PIN) }
-    internal fun history() { metric = "SOIL"; go(Page.HISTORY) }
-    internal fun logs() { if (name != null) go(Page.LOGS) }
-    internal fun irrigation(device: JSONObject, auto: Boolean) {
-        deviceId = device.getLong("id")
-        go(if (auto) Page.AUTO else Page.TIMER)
+    private fun isListPage(page: KioskPage): Boolean =
+        page == KioskPage.CARDS || page == KioskPage.HISTORY || page == KioskPage.LOGS
+
+    // -------------------------------------------------------------------------
+    // Service operations & background polling
+    // -------------------------------------------------------------------------
+
+    private fun resetSession() {
+        service.resetClientAndRevokePrevious()
+        session.resetSession()
+        refreshing = false
+        refreshFailed = false
+        idleController.reset()
+        goHome()
     }
 
-    private fun pinField(fields: LinearLayout, label: String) =
-        ui.field(fields, label, password = true, numeric = true).apply {
-            filters = arrayOf(InputFilter.LengthFilter(8))
-            isSaveEnabled = false
+    private fun handleFailure(e: Throwable) {
+        if (session.isSignedIn && e is ApiFailure && e.status in listOf(401, 403)) {
+            onLogout()
         }
+        val text = if (e is ApiFailure) {
+            e.message.orEmpty()
+        } else {
+            "Không kết nối được máy chủ. Kiểm tra mạng và địa chỉ máy chủ."
+        }
+        shell.showMessage(text, error = true)
+    }
 
-    private fun verifyPage(fields: LinearLayout, card: JSONObject) {
-        screen.title(fields, "Xác thực thẻ", card.getString("full_name") + " · " + card.getString("serial"))
-        val pin = pinField(fields, "PIN thẻ")
-        screen.primary("Xác thực") {
-            val value = pin.text.toString()
-            if (!value.matches(Regex("[0-9]{4,8}"))) {
-                pin.error = "Nhập PIN gồm 4–8 chữ số."
-                return@primary
+    private fun <T> runAction(
+        work: (ApiClient) -> T,
+        onDiscarded: (T) -> Unit = {},
+        onSuccess: (T) -> Unit
+    ) {
+        if (busy || !active) return
+        if (!networkAllowed()) {
+            requestNetworkPermission()
+            return
+        }
+        val activeClient = service.client
+        val route = routeGeneration
+        busy = true
+        shell.showMessage("Đang xử lý…")
+        io.execute {
+            val result = runCatching { work(activeClient) }
+            main.post {
+                if (activeClient !== service.client || route != routeGeneration || !active) {
+                    result.onSuccess(onDiscarded)
+                    return@post
+                }
+                busy = false
+                shell.showMessage()
+                result.onSuccess(onSuccess).onFailure(::handleFailure)
             }
-            val client = ApiClient(api.server)
-            val payload = JSONObject().put("cardId", card.getLong("id")).put("pin", value)
-            action({
-                val result = client.call("/kiosk/login", payload)
-                client.token = result.getString("token")
-                result.getString("name")
-            }, discarded = { revoke(client) }) { employee ->
-                api = client
-                name = employee
-                loadedAreas = false
-                areas = emptyList()
+        }
+    }
+
+    private fun loadCurrentList() {
+        val areaId = session.selectedAreaId
+        when (nav.current) {
+            KioskPage.CARDS -> runAction({ service.fetchActiveCards(it) }) { cards ->
+                session.cardOptions = cards
+                session.listLoaded = true
+                paint(preserveScroll = true)
+            }
+            KioskPage.HISTORY -> if (areaId != null) {
+                runAction({ service.fetchSensorReadings(it, areaId, session.isSignedIn) }) { rows ->
+                    session.readings = rows
+                    session.listLoaded = true
+                    paint(preserveScroll = true)
+                }
+            }
+            KioskPage.LOGS -> if (areaId != null) {
+                runAction({ service.fetchActionLogs(it, areaId) }) { rows ->
+                    session.actionLogs = rows
+                    session.listLoaded = true
+                    paint(preserveScroll = true)
+                }
+            }
+            else -> Unit
+        }
+    }
+
+    private fun refreshAreas() {
+        if (!active || refreshing || busy || !networkAllowed()) return
+        refreshing = true
+        val activeClient = service.client
+        val pending = pendingCommand
+        val signedIn = session.isSignedIn
+
+        io.execute {
+            val result = runCatching {
+                val receiptStatus = pending?.let { cmd ->
+                    service.fetchCommandStatus(activeClient, cmd.areaId, cmd.id)
+                }
+                receiptStatus to service.fetchAreas(activeClient, signedIn)
+            }
+            main.post {
+                if (activeClient !== service.client || !active) return@post
                 refreshing = false
-                refreshFailed = false
-                home()
-                interacted()
-                refresh()
+                result.onSuccess { (status, freshAreas) ->
+                    session.areas = freshAreas
+                    session.loadedAreas = true
+                    if (refreshFailed && !busy) shell.showMessage()
+                    refreshFailed = false
+                    when {
+                        session.selectedAreaId != null && session.currentArea == null -> goHome()
+                        nav.current in listOf(KioskPage.TIMER, KioskPage.AUTO)
+                            && !session.canIrrigate(nav.current == KioskPage.AUTO) -> onNavigateBack()
+                        nav.current == KioskPage.AREAS || nav.current == KioskPage.AREA -> {
+                            paint(preserveScroll = true)
+                            if (pending != null && pending === pendingCommand) {
+                                showCommandReceipt(pending, status)
+                            }
+                        }
+                    }
+                }.onFailure {
+                    refreshFailed = true
+                    handleFailure(it)
+                }
             }
         }
     }
 
-    private fun pinPage(fields: LinearLayout) {
-        screen.title(fields, "Đổi PIN thẻ", name.orEmpty())
-        val old = pinField(fields, "PIN hiện tại")
-        val fresh = pinField(fields, "PIN mới")
-        val confirm = pinField(fields, "Nhập lại PIN mới")
-        screen.primary("Lưu PIN") {
-            val before = old.text.toString()
-            val after = fresh.text.toString()
-            when {
-                !before.matches(Regex("[0-9]{4,8}")) -> old.error = "Nhập PIN gồm 4–8 chữ số."
-                !after.matches(Regex("[0-9]{4,8}")) -> fresh.error = "Nhập PIN gồm 4–8 chữ số."
-                after == before -> fresh.error = "PIN mới phải khác PIN hiện tại."
-                after != confirm.text.toString() -> confirm.error = "PIN xác nhận chưa khớp."
-                else -> {
-                    val data = JSONObject().put("oldPin", before).put("newPin", after)
-                    action({ it.call("/kiosk/pin", data) }) { back(); screen.message("Đã đổi PIN thẻ.") }
-                }
+    private fun submitCardLogin(card: KioskCardOption, pin: String) {
+        runAction(
+            work = { service.loginWithCard(card.id, pin) },
+            onDiscarded = { service.revokeInBackground(it.authenticatedClient) }
+        ) { loginResult ->
+            service.replaceClient(loginResult.authenticatedClient)
+            session.resetSession()
+            session.employeeName = loginResult.employeeName
+            refreshing = false
+            refreshFailed = false
+            goHome()
+            idleController.onUserInteraction()
+            refreshAreas()
+        }
+    }
+
+    private fun submitPinChange(oldPin: String, newPin: String) {
+        runAction({ service.changeCardPin(it, oldPin, newPin) }) {
+            onNavigateBack()
+            shell.showMessage("Đã đổi PIN thẻ.")
+        }
+    }
+
+    private fun submitDeviceCommand(device: FarmDevice, request: DeviceCommandRequest) {
+        if (busy) return
+        val targetAreaId = session.selectedAreaId ?: return
+        clearCommandFeedback()
+        val label = when (request.action) {
+            "ON" -> "bật"
+            "OFF" -> "tắt"
+            "IRRIGATE" -> "tưới hẹn giờ"
+            "AUTO" -> "cấu hình tưới tự động"
+            else -> request.action
+        }
+        runAction({ service.sendDeviceCommand(it, request) }) { receipt ->
+            if (nav.current in listOf(KioskPage.TIMER, KioskPage.AUTO)) {
+                onNavigateBack()
             }
+            val pending = PendingCommand(receipt.id, targetAreaId, device.name, label)
+            pendingCommand = pending
+            showCommandReceipt(pending, receipt.status)
         }
     }
 
@@ -449,67 +494,27 @@ class KioskActivity : Activity() {
         main.removeCallbacks(refreshCommand)
     }
 
-    private fun showReceipt(command: PendingCommand, status: String?) {
+    private fun showCommandReceipt(command: PendingCommand, status: String?) {
         val device = command.deviceName
         val label = command.label
         if (status == "SENT") {
-            screen.message("Đã gửi lệnh $label. Chờ $device xác nhận.")
+            shell.showMessage("Đã gửi lệnh $label. Chờ $device xác nhận.")
             main.removeCallbacks(refreshCommand)
-            main.postDelayed(refreshCommand, 1600)
+            main.postDelayed(refreshCommand, COMMAND_POLL_DELAY_MS)
             return
         }
         clearCommandFeedback()
         when (status) {
-            "SUCCESS" -> screen.message("$device đã xác nhận lệnh $label.", transient = true)
-            "FAILED", "REJECTED" -> screen.message("Lệnh $label trên $device thất bại.", true)
-            "SUPERSEDED" -> screen.message("Lệnh $label trên $device đã được thay thế bởi lệnh mới.")
-            else -> screen.message("Chưa xác minh được kết quả lệnh $label trên $device.", true)
+            "SUCCESS" -> shell.showMessage("$device đã xác nhận lệnh $label.", transient = true)
+            "FAILED", "REJECTED" -> shell.showMessage("Lệnh $label trên $device thất bại.", error = true)
+            "SUPERSEDED" -> shell.showMessage("Lệnh $label trên $device đã được thay thế bởi lệnh mới.")
+            else -> shell.showMessage("Chưa xác minh được kết quả lệnh $label trên $device.", error = true)
         }
     }
 
-    internal fun command(device: JSONObject, action: String, data: JSONObject = JSONObject()) {
-        if (busy) return
-        val targetArea = areaId ?: return
-        clearCommandFeedback()
-        val path = "/kiosk/devices/${device.getLong("id")}/command"
-        val label = when (action) {
-            "ON" -> "bật"
-            "OFF" -> "tắt"
-            "IRRIGATE" -> "tưới hẹn giờ"
-            "AUTO" -> "cấu hình tưới tự động"
-            else -> action
-        }
-        action({ it.call(path, data.put("action", action)) }) { receipt ->
-            if (page in listOf(Page.TIMER, Page.AUTO)) back()
-            val command = PendingCommand(receipt.getLong("id"), targetArea, device.getString("name"), label)
-            pendingCommand = command
-            showReceipt(command, receipt.getString("status"))
-        }
+    private companion object {
+        const val REQ_LOCAL_NETWORK = 1
+        const val POLL_INTERVAL_MS = 8_000L
+        const val COMMAND_POLL_DELAY_MS = 1_600L
     }
-
-    private fun irrigationPage(fields: LinearLayout, device: JSONObject, auto: Boolean) {
-        screen.title(fields, if (auto) "Cấu hình tưới tự động" else "Tưới hẹn giờ",
-            area?.optString("name").orEmpty() + " · " + device.getString("name"))
-        val enabled = CheckBox(this).apply { text = "Bật tưới tự động"; minHeight = ui.dp(48); setTextColor(ui.ink); isChecked = device.optBoolean("auto_enabled") }
-        val threshold = if (auto) {
-            ui.add(fields, enabled)
-            ui.field(fields, "Ngưỡng độ ẩm đất (%)", device.optDouble("threshold", 30.0).toInt().toString(), numeric = true)
-        } else null
-        val seconds = ui.field(fields, "Thời gian tưới (giây)",
-            if (auto) device.optInt("duration", 10).toString() else "10", numeric = true)
-        screen.primary(if (auto) "Lưu cấu hình" else "Bắt đầu tưới") {
-            val duration = seconds.text.toString().toIntOrNull()
-            val limit = threshold?.text?.toString()?.toIntOrNull()
-            when {
-                duration == null || duration !in 1..300 -> seconds.error = "Nhập từ 1 đến 300 giây."
-                threshold != null && (limit == null || limit !in 0..100) -> threshold.error = "Nhập từ 0 đến 100%."
-                else -> {
-                    val data = JSONObject().put("duration", duration)
-                    if (auto) data.put("enabled", enabled.isChecked).put("threshold", limit)
-                    command(device, if (auto) "AUTO" else "IRRIGATE", data)
-                }
-            }
-        }
-    }
-
 }

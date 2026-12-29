@@ -40,17 +40,25 @@ data class HardwareStatusSnapshot(
 )
 
 class MqttClientManager(private val config: MqttConfig) {
+
     private var client: MqttAsyncClient? = null
     private val telemetryListeners = CopyOnWriteArrayList<(TelemetrySnapshot) -> Unit>()
     private val statusListeners = CopyOnWriteArrayList<(HardwareStatusSnapshot) -> Unit>()
 
-    @Volatile var isConnected: Boolean = false
+    @Volatile
+    var isConnected: Boolean = false
         private set
-    @Volatile var lastDeviceId: String = "esp_80f3daa98ab8"
+
+    @Volatile
+    var lastDeviceId: String = DEFAULT_DEVICE_ID
         private set
-    @Volatile var latestTelemetry: TelemetrySnapshot? = null
+
+    @Volatile
+    var latestTelemetry: TelemetrySnapshot? = null
         private set
-    @Volatile var latestStatus: HardwareStatusSnapshot = HardwareStatusSnapshot()
+
+    @Volatile
+    var latestStatus: HardwareStatusSnapshot = HardwareStatusSnapshot()
         private set
 
     fun addTelemetryListener(listener: (TelemetrySnapshot) -> Unit) {
@@ -69,109 +77,24 @@ class MqttClientManager(private val config: MqttConfig) {
         val uri = "ssl://${config.host}:${config.port}"
         val clientId = "agricard-android-${UUID.randomUUID().toString().substring(0, 8)}"
         try {
-            val c = MqttAsyncClient(uri, clientId, MemoryPersistence())
-            client = c
-            c.setCallback(object : MqttCallbackExtended {
-                override fun connectComplete(reconnect: Boolean, serverURI: String?) {
-                    isConnected = true
-                    subscribe()
-                    onResult?.invoke(true, null)
-                }
-
-                override fun connectionLost(cause: Throwable?) {
-                    isConnected = false
-                    latestStatus = latestStatus.copy(online = false)
-                    statusListeners.forEach { it(latestStatus) }
-                }
-
-                override fun messageArrived(topic: String, message: MqttMessage) {
-                    handleMessage(topic, String(message.payload, Charsets.UTF_8))
-                }
-
-                override fun deliveryComplete(token: IMqttDeliveryToken?) {}
-            })
-
-            val opts = MqttConnectOptions().apply {
-                isAutomaticReconnect = true
-                isCleanSession = true
-                connectionTimeout = 10
-                keepAliveInterval = 30
-                if (config.username.isNotBlank()) userName = config.username
-                if (config.password.isNotBlank()) password = config.password.toCharArray()
-            }
-            c.connect(opts, null, object : IMqttActionListener {
-                override fun onSuccess(asyncActionToken: IMqttToken?) {
-                    isConnected = true
-                    subscribe()
-                    onResult?.invoke(true, null)
-                }
-
-                override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
-                    isConnected = false
-                    onResult?.invoke(false, exception?.message ?: "MQTT connect failed")
-                }
-            })
+            val asyncClient = MqttAsyncClient(uri, clientId, MemoryPersistence())
+            client = asyncClient
+            asyncClient.setCallback(buildCallback(onResult))
+            asyncClient.connect(buildConnectOptions(), null, buildConnectListener(onResult))
         } catch (e: Exception) {
             isConnected = false
             onResult?.invoke(false, e.message)
         }
     }
 
-    private fun subscribe() {
-        val c = client ?: return
-        if (!c.isConnected) return
-        try {
-            c.subscribe("sensors/+/data", 1)
-            c.subscribe("sensors/+/status", 1)
-        } catch (_: Exception) {}
-    }
-
-    private fun handleMessage(topic: String, payload: String) {
-        try {
-            val json = JSONObject(payload)
-            val devId = json.optString("deviceId", "").ifBlank { lastDeviceId }
-            lastDeviceId = devId
-            if (topic.endsWith("/data")) {
-                if (config.secret.isNotBlank() && json.has("secret") && json.optString("secret") != config.secret) {
-                    return
-                }
-                val temp = json.optDouble("temperature", -999.0)
-                val hum = json.optDouble("humidity", -999.0)
-                val error = temp == -999.0 || hum == -999.0
-                val snap = TelemetrySnapshot(
-                    deviceId = devId,
-                    temperature = temp,
-                    humidity = hum,
-                    soilMoisture = json.optDouble("soilMoisture", 0.0),
-                    lightLevel = json.optDouble("lightLevel", 0.0),
-                    timestamp = json.optLong("timestamp", System.currentTimeMillis()),
-                    sensorError = error
-                )
-                if (!error) {
-                    latestTelemetry = snap
-                    telemetryListeners.forEach { it(snap) }
-                }
-            } else if (topic.endsWith("/status")) {
-                val snap = HardwareStatusSnapshot(
-                    deviceId = devId,
-                    online = true,
-                    event = json.optString("event", ""),
-                    pumpOn = json.optBoolean("pumpOn", false),
-                    autoMode = json.optBoolean("autoMode", false),
-                    soilMoisture = json.optDouble("soilMoisture", 0.0)
-                )
-                latestStatus = snap
-                statusListeners.forEach { it(snap) }
-            }
-        } catch (_: Exception) {}
-    }
-
     fun publishCommand(deviceId: String = lastDeviceId, payload: JSONObject) {
-        val c = client ?: throw IllegalStateException("MQTT client not initialized")
-        if (!c.isConnected) throw IllegalStateException("MQTT broker not connected")
+        val activeClient = client ?: throw IllegalStateException("MQTT client not initialized")
+        if (!activeClient.isConnected) {
+            throw IllegalStateException("MQTT broker not connected")
+        }
         payload.put("secret", config.secret)
         val msg = MqttMessage(payload.toString().toByteArray(Charsets.UTF_8)).apply { qos = 1 }
-        c.publish("control/$deviceId/command", msg)
+        activeClient.publish("control/$deviceId/command", msg)
     }
 
     fun disconnect() {
@@ -180,7 +103,121 @@ class MqttClientManager(private val config: MqttConfig) {
                 if (it.isConnected) it.disconnect()
                 it.close()
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+        }
         isConnected = false
+    }
+
+    private fun buildConnectOptions(): MqttConnectOptions = MqttConnectOptions().apply {
+        isAutomaticReconnect = true
+        isCleanSession = true
+        connectionTimeout = 10
+        keepAliveInterval = 30
+        if (config.username.isNotBlank()) userName = config.username
+        if (config.password.isNotBlank()) password = config.password.toCharArray()
+    }
+
+    private fun buildCallback(onResult: ((Boolean, String?) -> Unit)?): MqttCallbackExtended =
+        object : MqttCallbackExtended {
+            override fun connectComplete(reconnect: Boolean, serverURI: String?) {
+                isConnected = true
+                subscribe()
+                onResult?.invoke(true, null)
+            }
+
+            override fun connectionLost(cause: Throwable?) {
+                isConnected = false
+                latestStatus = latestStatus.copy(online = false)
+                statusListeners.forEach { it(latestStatus) }
+            }
+
+            override fun messageArrived(topic: String, message: MqttMessage) {
+                handleMessage(topic, String(message.payload, Charsets.UTF_8))
+            }
+
+            override fun deliveryComplete(token: IMqttDeliveryToken?) {}
+        }
+
+    private fun buildConnectListener(
+        onResult: ((Boolean, String?) -> Unit)?
+    ): IMqttActionListener = object : IMqttActionListener {
+        override fun onSuccess(asyncActionToken: IMqttToken?) {
+            isConnected = true
+            subscribe()
+            onResult?.invoke(true, null)
+        }
+
+        override fun onFailure(asyncActionToken: IMqttToken?, exception: Throwable?) {
+            isConnected = false
+            onResult?.invoke(false, exception?.message ?: "MQTT connect failed")
+        }
+    }
+
+    private fun subscribe() {
+        val activeClient = client ?: return
+        if (!activeClient.isConnected) return
+        try {
+            activeClient.subscribe(TOPIC_TELEMETRY, 1)
+            activeClient.subscribe(TOPIC_STATUS, 1)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleMessage(topic: String, payload: String) {
+        try {
+            val json = JSONObject(payload)
+            val deviceId = json.optString("deviceId", "").ifBlank { lastDeviceId }
+            lastDeviceId = deviceId
+            when {
+                topic.endsWith("/data") -> parseTelemetry(deviceId, json)
+                topic.endsWith("/status") -> parseStatus(deviceId, json)
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun parseTelemetry(deviceId: String, json: JSONObject) {
+        if (config.secret.isNotBlank()
+            && json.has("secret")
+            && json.optString("secret") != config.secret
+        ) {
+            return
+        }
+        val temperature = json.optDouble("temperature", SENSOR_ERROR_SENTINEL)
+        val humidity = json.optDouble("humidity", SENSOR_ERROR_SENTINEL)
+        val sensorError = temperature == SENSOR_ERROR_SENTINEL || humidity == SENSOR_ERROR_SENTINEL
+        val snapshot = TelemetrySnapshot(
+            deviceId = deviceId,
+            temperature = temperature,
+            humidity = humidity,
+            soilMoisture = json.optDouble("soilMoisture", 0.0),
+            lightLevel = json.optDouble("lightLevel", 0.0),
+            timestamp = json.optLong("timestamp", System.currentTimeMillis()),
+            sensorError = sensorError
+        )
+        if (!sensorError) {
+            latestTelemetry = snapshot
+            telemetryListeners.forEach { it(snapshot) }
+        }
+    }
+
+    private fun parseStatus(deviceId: String, json: JSONObject) {
+        val snapshot = HardwareStatusSnapshot(
+            deviceId = deviceId,
+            online = true,
+            event = json.optString("event", ""),
+            pumpOn = json.optBoolean("pumpOn", false),
+            autoMode = json.optBoolean("autoMode", false),
+            soilMoisture = json.optDouble("soilMoisture", 0.0)
+        )
+        latestStatus = snapshot
+        statusListeners.forEach { it(snapshot) }
+    }
+
+    private companion object {
+        const val DEFAULT_DEVICE_ID = "esp_80f3daa98ab8"
+        const val TOPIC_TELEMETRY = "sensors/+/data"
+        const val TOPIC_STATUS = "sensors/+/status"
+        const val SENSOR_ERROR_SENTINEL = -999.0
     }
 }
